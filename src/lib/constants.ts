@@ -6,7 +6,7 @@ export const PROPERTY = {
   address:
     "Sunset Point Home Stay And Food Corner, Vill Kotli, P.O. Bir, Teh. Baijnath, Distt. Kangra, Himachal Pradesh 176077",
   tagline: "Serene Himalayan Living & Sunset Views in Bir Billing",
-  checkIn: "1:00 PM",
+  checkIn: "12:00 PM",
   checkOut: "10:00 AM",
   phone: "+91 98170 63210",
   phoneDigits: "919817063210",
