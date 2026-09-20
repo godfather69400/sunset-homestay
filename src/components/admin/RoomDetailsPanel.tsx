@@ -10,6 +10,7 @@ import { linesToList } from "@/lib/content";
 
 type RoomDraft = {
   id: string;
+  slug: string;
   name: string;
   description: string;
   bedType: string;
@@ -29,6 +30,7 @@ export function RoomDetailsPanel() {
         setRooms(
           (data.rooms ?? []).map((room: {
             id: string;
+            slug: string;
             name: string;
             description: string;
             bedType: string;
@@ -37,6 +39,7 @@ export function RoomDetailsPanel() {
             amenities: string[];
           }) => ({
             id: room.id,
+            slug: room.slug,
             name: room.name,
             description: room.description,
             bedType: room.bedType,
@@ -59,6 +62,10 @@ export function RoomDetailsPanel() {
       toast.error("Add at least one amenity");
       return;
     }
+    if (room.name.trim().length < 3) {
+      toast.error("Room name is too short");
+      return;
+    }
     setSavingId(room.id);
     try {
       const res = await fetch("/api/admin/rooms/details", {
@@ -66,6 +73,7 @@ export function RoomDetailsPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           roomId: room.id,
+          name: room.name,
           description: room.description,
           bedType: room.bedType,
           maxGuests: room.maxGuests,
@@ -92,12 +100,23 @@ export function RoomDetailsPanel() {
     <section className="space-y-4 rounded-2xl border bg-card p-5 lg:col-span-2">
       <h2 className="font-serif text-2xl">Room details & amenities</h2>
       <p className="text-sm text-muted-foreground">
-        Edit the description, bed type, guest count and amenities guests see on the website. Amenities are one per
-        line. Saving here stops deploys from overwriting those fields.
+        Edit the room name/number, description, bed type, guest count and amenities guests see on the website.
+        Amenities are one per line. Saving here stops deploys from overwriting those fields.
       </p>
       {rooms.map((room) => (
         <div key={room.id} className="space-y-3 border-b pb-6 last:border-b-0 last:pb-0">
-          <h3 className="font-medium">{room.name}</h3>
+          <div>
+            <Label>Room name / number</Label>
+            <Input
+              className="mt-1"
+              value={room.name}
+              onChange={(event) => update(room.id, { name: event.target.value })}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              Shown to guests everywhere on the site. The page link (/rooms/{room.slug}) stays the same even if you
+              rename the room.
+            </p>
+          </div>
           <div>
             <Label>Description</Label>
             <Textarea

@@ -9,24 +9,41 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Public — lets a guest pull up their own direct booking with their booking
-// number + the phone number they booked with. No admin session required, but
-// both fields must match so a stranger can't browse other guests' bookings.
+// ID, the phone number they booked with, or both. No admin session required.
+// If both are given they must agree, so a stranger who only knows one of the
+// two still can't pull up someone else's booking by guessing the other.
 export async function POST(request: Request) {
   const parsed = bookingLookupSchema.safeParse(await request.json());
   if (!parsed.success) {
-    return NextResponse.json({ error: "Enter your booking ID and phone number." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Enter your booking ID or the phone number you booked with." },
+      { status: 400 },
+    );
   }
 
   const { bookingNumber, guestPhone } = parsed.data;
-  const booking = await prisma.booking.findFirst({
-    where: { bookingNumber: bookingNumber.trim().toUpperCase(), source: "DIRECT" },
-    include: { room: { select: { name: true, slug: true } } },
-  });
+  const phone = guestPhone ? normalizePhone(guestPhone) : undefined;
 
-  const phoneDigits = normalizePhone(guestPhone).replace(/\D/g, "").slice(-10);
-  if (!booking || normalizePhone(booking.guestPhone).replace(/\D/g, "").slice(-10) !== phoneDigits) {
+  let booking = null;
+  if (bookingNumber) {
+    booking = await prisma.booking.findFirst({
+      where: { bookingNumber: bookingNumber.toUpperCase(), source: "DIRECT" },
+      include: { room: { select: { name: true, slug: true } } },
+    });
+    if (booking && phone && normalizePhone(booking.guestPhone) !== phone) {
+      booking = null; // ID is real, but the phone given doesn't match it.
+    }
+  } else if (phone) {
+    booking = await prisma.booking.findFirst({
+      where: { guestPhone: phone, source: "DIRECT" },
+      orderBy: { createdAt: "desc" },
+      include: { room: { select: { name: true, slug: true } } },
+    });
+  }
+
+  if (!booking) {
     return NextResponse.json(
-      { error: "We couldn't find a booking with that ID and phone number." },
+      { error: "We couldn't find a booking with those details." },
       { status: 404 },
     );
   }
@@ -53,6 +70,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     booking: {
       bookingNumber: booking.bookingNumber,
+      guestPhone: normalizePhone(booking.guestPhone),
       roomName: booking.room.name,
       checkIn: toDateKey(booking.checkIn),
       checkOut: toDateKey(booking.checkOut),

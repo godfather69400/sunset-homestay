@@ -20,6 +20,8 @@ export const PROPERTY = {
   whatsappPrefill:
     "Hi, I'm interested in booking a room at Sunset Point Homestay, Bir.",
   heroImage: "/images/property/guest-bcc6f5.jpg",
+  // Every real photo of the house — all of it is static assets served from
+  // Vercel's CDN, so there is no server-memory cost to showing all of them.
   gallery: [
     "/images/property/guest-bcc6f5.jpg",
     "/images/property/hero-listing.jpg",
@@ -27,6 +29,14 @@ export const PROPERTY = {
     "/images/property/guest-2308938.jpg",
     "/images/property/guest-2309006.jpg",
     "/images/property/guest-2308854.jpg",
+    "/images/property/guest-terrace-1.jpeg",
+    "/images/property/guest-terrace-2.jpeg",
+    "/images/property/guest-0587cf.jpg",
+    "/images/property/guest-091105.jpg",
+    "/images/property/guest-092449.jpg",
+    "/images/property/guest-164643.jpg",
+    "/images/property/guest-164646.jpg",
+    "/images/property/guest-183602.jpg",
   ],
   // Shown in italics in the footer, out of gratitude to the homestay family.
   developerNote: `Feel free to book your stay through our website. This was built during my stay at Sunset Point Homestay out of curiosity and gratitude.

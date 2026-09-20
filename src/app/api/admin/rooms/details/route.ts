@@ -19,11 +19,12 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { roomId, description, bedType, maxGuests, viewType, amenities } = parsed.data;
+  const { roomId, name, description, bedType, maxGuests, viewType, amenities } = parsed.data;
   const room = await prisma.room.update({
     where: { id: roomId },
     data: {
       detailsCustomized: true,
+      ...(name ? { name } : {}),
       ...(description ? { description } : {}),
       ...(bedType ? { bedType } : {}),
       ...(typeof maxGuests === "number" ? { maxGuests } : {}),
@@ -36,6 +37,7 @@ export async function PATCH(request: Request) {
     ok: true,
     room: {
       id: room.id,
+      name: room.name,
       description: room.description,
       bedType: room.bedType,
       maxGuests: room.maxGuests,

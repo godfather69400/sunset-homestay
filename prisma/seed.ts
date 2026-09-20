@@ -9,17 +9,18 @@ async function main() {
 
     await prisma.room.upsert({
       where: { slug: room.slug },
-      // Keep name/photos/description/order in sync with the code on every
-      // deploy, but never clobber a basePrice the owner has already set from
-      // the admin panel — that field is only reseeded until they touch it.
+      // Keep photos/order in sync with the code on every deploy, but never
+      // clobber a basePrice or name/description/amenities the owner has
+      // already edited from the admin panel — those stay reseeded only
+      // until the owner touches them.
       update: {
-        name: room.name,
         images: [...room.images],
         sortOrder: room.sortOrder,
         isActive: true,
         ...(existing && !existing.basePriceCustomized ? { basePrice: room.basePrice } : {}),
         ...(existing && !existing.detailsCustomized
           ? {
+              name: room.name,
               description: room.description,
               maxGuests: room.maxGuests,
               bedType: room.bedType,

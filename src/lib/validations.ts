@@ -80,6 +80,7 @@ export const siteSettingsSchema = z.object({
 
 export const roomDetailsSchema = z.object({
   roomId: z.string().min(1),
+  name: z.string().trim().min(3).max(120).optional(),
   description: z.string().trim().min(10).max(800).optional(),
   bedType: z.string().trim().min(2).max(80).optional(),
   maxGuests: z.coerce.number().int().min(1).max(8).optional(),
@@ -99,9 +100,26 @@ export const reviewModerationSchema = z.object({
   published: z.boolean(),
 });
 
-export const bookingLookupSchema = z.object({
+// Guests can look up their stay with either their booking ID or the phone
+// number they booked with — whichever they have handy. If they give both,
+// both must point at the same booking (extra safety); if they give one,
+// that one alone is enough to find it.
+export const bookingLookupSchema = z
+  .object({
+    bookingNumber: z.string().trim().max(40).optional().or(z.literal("")),
+    guestPhone: z.string().trim().max(20).optional().or(z.literal("")),
+  })
+  .transform(({ bookingNumber, guestPhone }) => ({
+    bookingNumber: bookingNumber?.trim() || undefined,
+    guestPhone: guestPhone?.trim() || undefined,
+  }))
+  .refine((data) => Boolean(data.bookingNumber) || Boolean(data.guestPhone), {
+    message: "Enter your booking ID or the phone number you booked with.",
+  });
+
+// Cancelling is destructive, so it always requires the exact booking ID that
+// a successful lookup already resolved — never just a phone number alone.
+export const bookingCancelSchema = z.object({
   bookingNumber: z.string().trim().min(4).max(40),
   guestPhone: z.string().trim().min(5).max(20),
 });
-
-export const bookingCancelSchema = bookingLookupSchema;

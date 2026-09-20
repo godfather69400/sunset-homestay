@@ -10,6 +10,7 @@ import { formatDisplayDate, formatInr } from "@/lib/utils";
 
 type BookingDetails = {
   bookingNumber: string;
+  guestPhone: string;
   roomName: string;
   checkIn: string;
   checkOut: string;
@@ -54,6 +55,10 @@ export default function ManageBookingPage() {
 
   async function lookup(event: FormEvent) {
     event.preventDefault();
+    if (!bookingNumber.trim() && !guestPhone.trim()) {
+      toast.error("Enter your booking ID or the phone number you booked with.");
+      return;
+    }
     setLoading(true);
     setResult(null);
     try {
@@ -70,6 +75,10 @@ export default function ManageBookingPage() {
         setExistingReview(null);
         return;
       }
+      // Lock in the exact ID + phone the server matched — cancelling/reviewing
+      // always uses these, even if the guest only typed one of the two above.
+      setBookingNumber(data.booking.bookingNumber);
+      setGuestPhone(data.booking.guestPhone);
       setBooking(data.booking);
       setRefundPreview(data.refundPreview);
       setPolicy(data.policy);
@@ -138,8 +147,8 @@ export default function ManageBookingPage() {
     <main className="mx-auto max-w-lg px-4 pb-20 pt-28">
       <h1 className="font-serif text-3xl">Manage your booking</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Enter your booking ID (from your confirmation WhatsApp/email) and the phone number you booked with to view or
-        cancel your stay.
+        Enter either your booking ID (from your confirmation WhatsApp/email) or the phone number you booked with —
+        you don&apos;t need both.
       </p>
 
       <form className="mt-6 space-y-4 rounded-2xl border bg-card p-5" onSubmit={lookup}>
@@ -151,8 +160,10 @@ export default function ManageBookingPage() {
             placeholder="SPH-20260919-AB12"
             value={bookingNumber}
             onChange={(event) => setBookingNumber(event.target.value)}
-            required
           />
+        </div>
+        <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
+          <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
         </div>
         <div>
           <Label htmlFor="guestPhone">Phone number used to book</Label>
@@ -162,7 +173,6 @@ export default function ManageBookingPage() {
             placeholder="98xxxxxxxx"
             value={guestPhone}
             onChange={(event) => setGuestPhone(event.target.value)}
-            required
           />
         </div>
         <Button type="submit" className="w-full" disabled={loading}>
