@@ -40,6 +40,17 @@ export function Footer() {
             {paragraph}
           </p>
         ))}
+        <p className="text-center text-xs italic text-white/50">
+          Developed by:{" "}
+          <Link
+            className="underline underline-offset-4"
+            href="https://www.linkedin.com/in/shubham-raj-22542b171/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Shubham Raj
+          </Link>
+        </p>
       </div>
     </footer>
   );
