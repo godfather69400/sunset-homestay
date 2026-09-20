@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdminSession } from "@/lib/auth";
-import { getSiteSettings, setDepositPercent, setCancellationPolicy } from "@/lib/settings";
+import { getSiteSettings, setDepositPercent, setCancellationPolicy, setSiteContent } from "@/lib/settings";
 import { siteSettingsSchema } from "@/lib/validations";
 
 export const runtime = "nodejs";
@@ -24,7 +24,15 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { depositPercent, freeCancellationDays, cancellationFeePercent } = parsed.data;
+  const {
+    depositPercent,
+    freeCancellationDays,
+    cancellationFeePercent,
+    housePolicies,
+    aboutProperty,
+    howToReach,
+    nearbyPlaces,
+  } = parsed.data;
 
   if (typeof depositPercent === "number") {
     await setDepositPercent(depositPercent);
@@ -35,6 +43,14 @@ export async function PATCH(request: Request) {
       freeCancellationDays: freeCancellationDays ?? current.freeCancellationDays,
       cancellationFeePercent: cancellationFeePercent ?? current.cancellationFeePercent,
     });
+  }
+  if (
+    housePolicies !== undefined ||
+    aboutProperty !== undefined ||
+    howToReach !== undefined ||
+    nearbyPlaces !== undefined
+  ) {
+    await setSiteContent({ housePolicies, aboutProperty, howToReach, nearbyPlaces });
   }
 
   const settings = await getSiteSettings();

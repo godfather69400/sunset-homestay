@@ -1,4 +1,10 @@
 import { prisma } from "./prisma";
+import {
+  DEFAULT_ABOUT_PROPERTY,
+  DEFAULT_HOUSE_POLICIES,
+  DEFAULT_HOW_TO_REACH,
+  DEFAULT_NEARBY_PLACES,
+} from "./content";
 
 const SETTINGS_ID = "singleton";
 
@@ -6,23 +12,47 @@ export type SiteSettings = {
   depositPercent: number;
   freeCancellationDays: number;
   cancellationFeePercent: number;
+  housePolicies: string[];
+  aboutProperty: string;
+  howToReach: string;
+  nearbyPlaces: string[];
 };
 
 const DEFAULT_SETTINGS: SiteSettings = {
   depositPercent: 100,
   freeCancellationDays: 3,
   cancellationFeePercent: 25,
+  housePolicies: [...DEFAULT_HOUSE_POLICIES],
+  aboutProperty: DEFAULT_ABOUT_PROPERTY,
+  howToReach: DEFAULT_HOW_TO_REACH,
+  nearbyPlaces: [...DEFAULT_NEARBY_PLACES],
 };
+
+function withContentDefaults(setting: {
+  depositPercent: number;
+  freeCancellationDays: number;
+  cancellationFeePercent: number;
+  housePolicies: string[];
+  aboutProperty: string;
+  howToReach: string;
+  nearbyPlaces: string[];
+}): SiteSettings {
+  return {
+    depositPercent: setting.depositPercent,
+    freeCancellationDays: setting.freeCancellationDays,
+    cancellationFeePercent: setting.cancellationFeePercent,
+    housePolicies: setting.housePolicies.length ? setting.housePolicies : [...DEFAULT_HOUSE_POLICIES],
+    aboutProperty: setting.aboutProperty.trim() || DEFAULT_ABOUT_PROPERTY,
+    howToReach: setting.howToReach.trim() || DEFAULT_HOW_TO_REACH,
+    nearbyPlaces: setting.nearbyPlaces.length ? setting.nearbyPlaces : [...DEFAULT_NEARBY_PLACES],
+  };
+}
 
 export async function getSiteSettings(): Promise<SiteSettings> {
   try {
     const setting = await prisma.siteSetting.findUnique({ where: { id: SETTINGS_ID } });
     if (!setting) return DEFAULT_SETTINGS;
-    return {
-      depositPercent: setting.depositPercent,
-      freeCancellationDays: setting.freeCancellationDays,
-      cancellationFeePercent: setting.cancellationFeePercent,
-    };
+    return withContentDefaults(setting);
   } catch (error) {
     console.warn("Could not load site settings, using defaults", error);
     return DEFAULT_SETTINGS;
@@ -67,4 +97,31 @@ export async function setCancellationPolicy(input: {
     freeCancellationDays: setting.freeCancellationDays,
     cancellationFeePercent: setting.cancellationFeePercent,
   };
+}
+
+export async function setSiteContent(input: {
+  housePolicies?: string[];
+  aboutProperty?: string;
+  howToReach?: string;
+  nearbyPlaces?: string[];
+}) {
+  const current = await getSiteSettings();
+  const housePolicies = (input.housePolicies ?? current.housePolicies)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const nearbyPlaces = (input.nearbyPlaces ?? current.nearbyPlaces)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const aboutProperty = (input.aboutProperty ?? current.aboutProperty).trim().slice(0, 2000);
+  const howToReach = (input.howToReach ?? current.howToReach).trim().slice(0, 2000);
+
+  const setting = await prisma.siteSetting.upsert({
+    where: { id: SETTINGS_ID },
+    update: { housePolicies, aboutProperty, howToReach, nearbyPlaces },
+    create: { id: SETTINGS_ID, housePolicies, aboutProperty, howToReach, nearbyPlaces },
+  });
+
+  return withContentDefaults(setting);
 }

@@ -110,6 +110,7 @@ export default async function BookingSuccessPage({
           <Link href={`/manage-booking${ref ? `?ref=${ref}` : ""}`} className="underline underline-offset-4">
             Manage or cancel this booking
           </Link>
+          . After checkout you can also leave a verified review from the same page.
         </p>
       </div>
     </main>

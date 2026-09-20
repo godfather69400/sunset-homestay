@@ -14,16 +14,20 @@ async function main() {
       // the admin panel — that field is only reseeded until they touch it.
       update: {
         name: room.name,
-        description: room.description,
-        maxGuests: room.maxGuests,
-        bedType: room.bedType,
-        sizeSqFt: room.sizeSqFt,
-        viewType: room.viewType,
-        amenities: [...room.amenities],
         images: [...room.images],
         sortOrder: room.sortOrder,
         isActive: true,
         ...(existing && !existing.basePriceCustomized ? { basePrice: room.basePrice } : {}),
+        ...(existing && !existing.detailsCustomized
+          ? {
+              description: room.description,
+              maxGuests: room.maxGuests,
+              bedType: room.bedType,
+              viewType: room.viewType,
+              amenities: [...room.amenities],
+              sizeSqFt: room.sizeSqFt,
+            }
+          : {}),
       },
       create: {
         name: room.name,

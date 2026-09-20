@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDayLabel, formatInr } from "@/lib/utils";
 import { PROPERTY } from "@/lib/constants";
+import { WebsiteContentPanel, ReviewsModerationPanel } from "@/components/admin/WebsiteContent";
+import { RoomDetailsPanel } from "@/components/admin/RoomDetailsPanel";
 
 type Occupancy = {
   status: "available" | "booked" | "pending" | "blocked";
@@ -67,7 +69,7 @@ const STATUS_CLASS: Record<Occupancy["status"], string> = {
   blocked: "bg-stone-400 text-white",
 };
 
-type Tab = "inventory" | "rates" | "bookings" | "ota";
+type Tab = "inventory" | "rates" | "website" | "bookings" | "ota";
 
 function copy(value: string) {
   navigator.clipboard.writeText(value);
@@ -210,6 +212,7 @@ export function AdminDashboard() {
   const tabs: { id: Tab; label: string }[] = [
     { id: "inventory", label: "Calendar" },
     { id: "rates", label: "Room prices" },
+    { id: "website", label: "Website copy" },
     { id: "bookings", label: "Payments" },
     { id: "ota", label: "OTA sync" },
   ];
@@ -220,7 +223,7 @@ export function AdminDashboard() {
         <div>
           <h1 className="font-serif text-3xl">Owner desk</h1>
           <p className="text-sm text-muted-foreground">
-            Change rates, block nights, paste OTA calendars, and keep UPI payments in one place.
+            Change rates, room amenities, house policies, property details, and keep UPI payments in one place.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -328,6 +331,13 @@ export function AdminDashboard() {
 
       {tab === "rates" && (
         <RatesPanel rooms={rooms} onSaved={() => load(month)} />
+      )}
+
+      {tab === "website" && (
+        <div className="space-y-6">
+          <WebsiteContentPanel />
+          <ReviewsModerationPanel />
+        </div>
       )}
 
       {tab === "bookings" && (
@@ -573,6 +583,7 @@ function RatesPanel({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Promi
     <div className="grid gap-6 lg:grid-cols-2">
       <DepositSettingsPanel />
       <CancellationSettingsPanel />
+      <RoomDetailsPanel />
       <section className="space-y-4 rounded-2xl border bg-card p-5">
         <h2 className="font-serif text-2xl">Everyday base rate</h2>
         <p className="text-sm text-muted-foreground">

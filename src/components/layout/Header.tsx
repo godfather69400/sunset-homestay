@@ -25,7 +25,12 @@ export function Header() {
         </Link>
         <nav className={cn("flex items-center gap-4 text-sm", onHero ? "text-white/90" : "text-foreground")}>
           <Link href="/#rooms">Rooms</Link>
-          <Link href="/#stay">Stay</Link>
+          <Link href="/#property" className="hidden sm:inline">
+            Details
+          </Link>
+          <Link href="/#reviews" className="hidden sm:inline">
+            Reviews
+          </Link>
           <Link href="/manage-booking" className="hidden sm:inline">
             Manage booking
           </Link>

@@ -18,8 +18,12 @@ export async function GET() {
       id: true,
       name: true,
       slug: true,
+      description: true,
       basePrice: true,
       maxGuests: true,
+      bedType: true,
+      viewType: true,
+      amenities: true,
       images: true,
     },
   });
@@ -27,6 +31,9 @@ export async function GET() {
   return NextResponse.json({ rooms });
 }
 
+// Updates only the everyday base rate for a room. Room description / bed
+// type / amenities are a separate concern — see /api/admin/rooms/details —
+// so this endpoint never has to guess which fields the caller meant to send.
 export async function PATCH(request: Request) {
   if (!(await isAdminSession())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -36,9 +36,7 @@ function withCatalogPhotos(room: PublicRoom): PublicRoom {
   if (!catalog) return room;
   return {
     ...room,
-    description: catalog.description,
-    viewType: catalog.viewType,
-    images: [...catalog.images],
+    images: catalog.images.length ? [...catalog.images] : room.images,
   };
 }
 

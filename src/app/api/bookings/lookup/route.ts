@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { bookingLookupSchema } from "@/lib/validations";
 import { getCancellationPolicy } from "@/lib/settings";
 import { computeCancellationRefund } from "@/lib/pricing";
-import { normalizePhone, toDateKey } from "@/lib/utils";
+import { normalizePhone, toDateKey, todayKeyIst } from "@/lib/utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +38,18 @@ export async function POST(request: Request) {
       ? computeCancellationRefund(amountPaid, booking.checkIn, policy)
       : null;
 
+  const stayCompleted =
+    booking.paymentStatus === "PAID" && toDateKey(booking.checkOut) <= todayKeyIst();
+  let existingReview: { rating: number; comment: string } | null = null;
+  try {
+    existingReview = await prisma.review.findUnique({
+      where: { bookingId: booking.id },
+      select: { rating: true, comment: true },
+    });
+  } catch (error) {
+    console.warn("Could not load review for booking lookup", error);
+  }
+
   return NextResponse.json({
     booking: {
       bookingNumber: booking.bookingNumber,
@@ -54,6 +66,10 @@ export async function POST(request: Request) {
     },
     policy,
     refundPreview,
-    canCancel: booking.paymentStatus === "PAID" || booking.paymentStatus === "PENDING",
+    canCancel:
+      (booking.paymentStatus === "PAID" || booking.paymentStatus === "PENDING") &&
+      toDateKey(booking.checkIn) > todayKeyIst(),
+    canReview: stayCompleted && !existingReview,
+    existingReview,
   });
 }

@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
 import { BookingModal } from "@/components/booking/BookingModal";
+import { PhotoGallery } from "@/components/rooms/PhotoGallery";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatInr } from "@/lib/utils";
@@ -15,18 +15,7 @@ export function RoomDetail({ room }: { room: PublicRoom }) {
   return (
     <main className="pt-24">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 pb-20 lg:grid-cols-[1.2fr_0.8fr]">
-        <div className="space-y-4">
-          <div className="relative aspect-[16/10] overflow-hidden rounded-3xl">
-            <Image src={room.images[0]} alt={room.name} fill className="object-cover" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {room.images.slice(1, 3).map((src) => (
-              <div key={src} className="relative aspect-[4/3] overflow-hidden rounded-2xl">
-                <Image src={src} alt="" fill className="object-cover" />
-              </div>
-            ))}
-          </div>
-        </div>
+        <PhotoGallery images={room.images} alt={room.name} />
         <div className="rounded-3xl border bg-card p-6 shadow-soft">
           <p className="text-sm uppercase tracking-[0.2em] text-primary">{room.viewType}</p>
           <h1 className="mt-2 font-serif text-4xl">{room.name}</h1>

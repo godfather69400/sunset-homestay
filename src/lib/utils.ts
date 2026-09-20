@@ -85,3 +85,20 @@ export function formatDisplayDate(date: Date | string) {
     timeZone: "Asia/Kolkata",
   }).format(value);
 }
+
+/** YYYY-MM-DD in India time — used for stay-completed checks. */
+export function todayKeyIst() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export function displayGuestName(fullName: string) {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Guest";
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]} ${parts[parts.length - 1][0]}.`;
+}

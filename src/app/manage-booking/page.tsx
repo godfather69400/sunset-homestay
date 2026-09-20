@@ -40,6 +40,11 @@ export default function ManageBookingPage() {
   const [refundPreview, setRefundPreview] = useState<RefundPreview | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [canCancel, setCanCancel] = useState(false);
+  const [canReview, setCanReview] = useState(false);
+  const [existingReview, setExistingReview] = useState<{ rating: number; comment: string } | null>(null);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const [result, setResult] = useState<{ refundAmount: number; refundedAutomatically: boolean } | null>(null);
 
   useEffect(() => {
@@ -61,12 +66,16 @@ export default function ManageBookingPage() {
       if (!res.ok) {
         toast.error(data.error ?? "Booking not found");
         setBooking(null);
+        setCanReview(false);
+        setExistingReview(null);
         return;
       }
       setBooking(data.booking);
       setRefundPreview(data.refundPreview);
       setPolicy(data.policy);
       setCanCancel(data.canCancel);
+      setCanReview(Boolean(data.canReview));
+      setExistingReview(data.existingReview ?? null);
     } catch {
       toast.error("Something went wrong. Try again.");
     } finally {
@@ -100,6 +109,28 @@ export default function ManageBookingPage() {
       toast.success("Booking cancelled");
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function submitReview() {
+    if (!booking) return;
+    setReviewing(true);
+    try {
+      const res = await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingNumber, guestPhone, rating, comment }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not save review");
+        return;
+      }
+      setExistingReview({ rating, comment });
+      setCanReview(false);
+      toast.success("Thank you — your review is on the website");
+    } finally {
+      setReviewing(false);
     }
   }
 
@@ -211,6 +242,46 @@ export default function ManageBookingPage() {
                   : `₹${result.refundAmount} is due back — the owner will refund you manually and confirm on WhatsApp.`
                 : "No refund is due as per the cancellation policy."}
             </p>
+          )}
+
+          {existingReview && (
+            <p className="rounded-xl bg-primary/10 px-3 py-2 text-primary">
+              You rated this stay {existingReview.rating}/5. “{existingReview.comment}”
+            </p>
+          )}
+
+          {canReview && (
+            <div className="space-y-3 rounded-xl border bg-card p-4">
+              <p className="font-medium">How was your stay?</p>
+              <p className="text-xs text-muted-foreground">
+                This review is shown on the website as a verified stay. You can also leave a Google review if you
+                prefer.
+              </p>
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setRating(value)}
+                    className={`h-10 w-10 rounded-full border text-sm ${
+                      rating === value ? "bg-primary text-primary-foreground" : "bg-card"
+                    }`}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className="min-h-[90px] w-full rounded-xl border bg-card px-3 py-2 text-sm"
+                placeholder="A few words about the room, the hosts, the sunset…"
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+              />
+              <Button className="w-full" onClick={submitReview} disabled={reviewing || comment.trim().length < 4}>
+                {reviewing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Publish review
+              </Button>
+            </div>
           )}
         </div>
       )}

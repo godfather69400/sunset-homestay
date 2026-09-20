@@ -46,6 +46,9 @@ model Room {
   images       String[]
   isActive     Boolean         @default(true)
   sortOrder    Int             @default(0)
+  // Once the owner edits description / bed / guests / amenities from admin,
+  // deploy-time seed stops overwriting those fields.
+  detailsCustomized Boolean    @default(false)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   bookings     Booking[]
@@ -78,6 +81,7 @@ model Booking {
   cancelledAt        DateTime?
   cancelledBy        String?
   refundAmount       Int?
+  review             Review?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
@@ -125,5 +129,26 @@ model SiteSetting {
   // paid is forfeited and the rest is refunded.
   freeCancellationDays   Int @default(3)
   cancellationFeePercent Int @default(25)
+  housePolicies  String[] @default([])
+  aboutProperty  String   @default("")
+  howToReach     String   @default("")
+  nearbyPlaces   String[] @default([])
   updatedAt      DateTime @updatedAt
+}
+
+// One review per completed direct booking. Guests prove identity with the
+// same booking ID + phone used at checkout. Owner can unpublish.
+model Review {
+  id         String   @id @default(cuid())
+  bookingId  String   @unique
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  rating     Int
+  comment    String
+  guestName  String
+  roomName   String
+  published  Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([published, createdAt])
 }

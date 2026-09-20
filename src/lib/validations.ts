@@ -72,6 +72,31 @@ export const siteSettingsSchema = z.object({
   depositPercent: z.coerce.number().int().min(1).max(100).optional(),
   freeCancellationDays: z.coerce.number().int().min(0).max(30).optional(),
   cancellationFeePercent: z.coerce.number().int().min(0).max(100).optional(),
+  housePolicies: z.array(z.string().trim().min(1).max(240)).max(20).optional(),
+  aboutProperty: z.string().max(2000).optional(),
+  howToReach: z.string().max(2000).optional(),
+  nearbyPlaces: z.array(z.string().trim().min(1).max(240)).max(20).optional(),
+});
+
+export const roomDetailsSchema = z.object({
+  roomId: z.string().min(1),
+  description: z.string().trim().min(10).max(800).optional(),
+  bedType: z.string().trim().min(2).max(80).optional(),
+  maxGuests: z.coerce.number().int().min(1).max(8).optional(),
+  viewType: z.string().trim().min(2).max(120).optional(),
+  amenities: z.array(z.string().trim().min(1).max(80)).min(1).max(30).optional(),
+});
+
+export const reviewCreateSchema = z.object({
+  bookingNumber: z.string().trim().min(4).max(40),
+  guestPhone: z.string().trim().min(5).max(20),
+  rating: z.coerce.number().int().min(1).max(5),
+  comment: z.string().trim().min(4).max(600),
+});
+
+export const reviewModerationSchema = z.object({
+  id: z.string().min(1),
+  published: z.boolean(),
 });
 
 export const bookingLookupSchema = z.object({

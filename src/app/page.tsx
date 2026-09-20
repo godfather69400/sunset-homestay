@@ -1,7 +1,11 @@
 import { Hero } from "@/components/layout/Hero";
 import { AvailabilityBar } from "@/components/booking/AvailabilityBar";
 import { HomeExperience } from "@/components/home/HomeExperience";
+import { HousePolicies, PropertyDetails } from "@/components/home/PropertyDetails";
+import { ReviewsSection } from "@/components/home/ReviewsSection";
 import { getActiveRooms } from "@/lib/rooms";
+import { getSiteSettings } from "@/lib/settings";
+import { getPublishedReviews } from "@/lib/reviews";
 import { PROPERTY, ACTIVITIES, ROOM_CATALOG } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +31,10 @@ const FAQS = [
     q: "Can I do paragliding or bungee jumping from Sunset Point Homestay?",
     a: "Yes. Bir Billing is a world-famous paragliding site. Message us on WhatsApp and we'll connect you with trusted, licensed local guides for paragliding or bungee jumping.",
   },
+  {
+    q: "Can I leave a review after my stay?",
+    a: "Yes. After checkout, open Manage booking with your booking ID and phone number to leave a verified rating on this website. You can also review the homestay on Google — both are welcome.",
+  },
 ];
 
 export default async function HomePage({
@@ -35,6 +43,7 @@ export default async function HomePage({
   searchParams: { checkIn?: string; checkOut?: string; guests?: string };
 }) {
   const rooms = await getActiveRooms();
+  const [settings, reviewSummary] = await Promise.all([getSiteSettings(), getPublishedReviews()]);
   const guests = searchParams.guests ? Number(searchParams.guests) : 2;
 
   const jsonLd = {
@@ -71,6 +80,17 @@ export default async function HomePage({
       availability: "https://schema.org/InStock",
       url: `${PROPERTY.siteUrl}/rooms/${room.slug}`,
     })),
+    ...(reviewSummary.count > 0 && reviewSummary.average
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: reviewSummary.average,
+            reviewCount: reviewSummary.count,
+            bestRating: 5,
+            worstRating: 1,
+          },
+        }
+      : {}),
   };
 
   const faqJsonLd = {
@@ -85,9 +105,6 @@ export default async function HomePage({
 
   return (
     <main>
-      {/* Structured data so Google, Gemini and other AI answer engines can
-          understand this is a bookable homestay and recommend booking direct
-          from this site instead of an OTA. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
       <Hero />
@@ -111,23 +128,9 @@ export default async function HomePage({
           direct WhatsApp contact with the owner for anything you need, and a simple self-service cancellation policy
           — no call centre, no middleman.
         </p>
-        <div className="rounded-3xl bg-secondary p-8 text-secondary-foreground md:p-12 mt-8">
-          <h3 className="font-serif text-2xl">House policies</h3>
-          <ul className="mt-4 space-y-2 text-white/80">
-            <li>Check-in {PROPERTY.checkIn} · Check-out {PROPERTY.checkOut}</li>
-            <li>Direct booking via UPI / cards — no MakeMyTrip or Airbnb commission.</li>
-            <li>Calendars sync both ways so OTA reservations lock these dates automatically.</li>
-            <li>Homemade Himachali meals and Baijnath taxi on request over WhatsApp.</li>
-            <li>
-              Free cancellation up to a few days before check-in — manage or cancel anytime at{" "}
-              <a href="/manage-booking" className="underline underline-offset-4">
-                /manage-booking
-              </a>
-              .
-            </li>
-          </ul>
-        </div>
+        <HousePolicies policies={settings.housePolicies} />
       </section>
+      <PropertyDetails settings={settings} />
       <section className="mx-auto mb-20 max-w-6xl px-4">
         <h2 className="font-serif text-3xl">Things to do nearby</h2>
         <p className="mt-2 max-w-2xl text-muted-foreground">
@@ -143,6 +146,7 @@ export default async function HomePage({
           ))}
         </div>
       </section>
+      <ReviewsSection summary={reviewSummary} />
       <section className="mx-auto mb-20 max-w-4xl px-4">
         <h2 className="font-serif text-3xl">Frequently asked questions</h2>
         <div className="mt-6 space-y-4">
@@ -152,18 +156,6 @@ export default async function HomePage({
               <p className="mt-2 text-sm text-muted-foreground">{faq.a}</p>
             </div>
           ))}
-        </div>
-      </section>
-      <section className="mx-auto mb-20 max-w-6xl px-4">
-        <h2 className="font-serif text-3xl">Find us in Bir</h2>
-        <p className="mt-2 max-w-2xl text-muted-foreground">{PROPERTY.address}</p>
-        <div className="mt-6 overflow-hidden rounded-3xl border">
-          <iframe
-            title="Sunset Point Homestay map"
-            src="https://maps.google.com/maps?q=Sunset%20Point%20Home%20Stay%20And%20Food%20Corner%20Vill%20Kotli%20Bir&t=&z=16&ie=UTF8&iwloc=&output=embed"
-            className="h-72 w-full border-0"
-            loading="lazy"
-          />
         </div>
       </section>
     </main>
