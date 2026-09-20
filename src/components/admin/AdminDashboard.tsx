@@ -69,7 +69,7 @@ const STATUS_CLASS: Record<Occupancy["status"], string> = {
   blocked: "bg-stone-400 text-white",
 };
 
-type Tab = "inventory" | "rates" | "website" | "bookings" | "ota";
+type Tab = "inventory" | "rooms" | "rates" | "website" | "bookings" | "ota";
 
 function copy(value: string) {
   navigator.clipboard.writeText(value);
@@ -211,6 +211,7 @@ export function AdminDashboard() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "inventory", label: "Calendar" },
+    { id: "rooms", label: "Room details & amenities" },
     { id: "rates", label: "Room prices" },
     { id: "website", label: "Website copy" },
     { id: "bookings", label: "Payments" },
@@ -223,7 +224,9 @@ export function AdminDashboard() {
         <div>
           <h1 className="font-serif text-3xl">Owner desk</h1>
           <p className="text-sm text-muted-foreground">
-            Change rates, room amenities, house policies, property details, and keep UPI payments in one place.
+            Rename rooms and edit amenities under <strong>Room details &amp; amenities</strong>, change rates under{" "}
+            <strong>Room prices</strong>, and manage house policies, property details and UPI payments elsewhere
+            below.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -327,6 +330,12 @@ export function AdminDashboard() {
             </table>
           </div>
         </section>
+      )}
+
+      {tab === "rooms" && (
+        <div className="grid gap-6 lg:grid-cols-1">
+          <RoomDetailsPanel />
+        </div>
       )}
 
       {tab === "rates" && (
@@ -583,7 +592,6 @@ function RatesPanel({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Promi
     <div className="grid gap-6 lg:grid-cols-2">
       <DepositSettingsPanel />
       <CancellationSettingsPanel />
-      <RoomDetailsPanel />
       <section className="space-y-4 rounded-2xl border bg-card p-5">
         <h2 className="font-serif text-2xl">Everyday base rate</h2>
         <p className="text-sm text-muted-foreground">

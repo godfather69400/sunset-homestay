@@ -48,7 +48,7 @@ export function Footer() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Shubham Raj
+            linkedin.com/in/shubham-raj-22542b171
           </Link>
         </p>
       </div>
