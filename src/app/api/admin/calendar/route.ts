@@ -1,10 +1,13 @@
+import { refreshStaleCalendars } from "@/lib/ical";
 import { NextResponse } from "next/server";
 import { isAdminSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { addDays, eachNight, startOfDay, toDateKey } from "@/lib/utils";
+import { expireStalePendingBookings } from "@/lib/availability";
 import { quoteStay } from "@/lib/pricing";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
@@ -20,6 +23,8 @@ export async function GET(request: Request) {
   const end = new Date(year, month + 1, 1);
 
   try {
+    await refreshStaleCalendars();
+    await expireStalePendingBookings();
     const rooms = await prisma.room.findMany({
       where: { isActive: true },
       include: {
@@ -63,7 +68,7 @@ export async function GET(request: Request) {
         if (!occupancy[key]) continue;
         occupancy[key] = {
           status:
-            booking.source === "MANUAL" && booking.totalAmount === 0
+            booking.source === "MANUAL" && booking.totalAmount === 0 && !booking.invoiceIssuedAt
               ? "blocked"
               : booking.paymentStatus === "PENDING"
                 ? "pending"

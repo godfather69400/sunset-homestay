@@ -6,6 +6,7 @@ import { ReviewsSection } from "@/components/home/ReviewsSection";
 import { getActiveRooms } from "@/lib/rooms";
 import { getSiteSettings } from "@/lib/settings";
 import { getPublishedReviews } from "@/lib/reviews";
+import { parseDateKey } from "@/lib/utils";
 import { PROPERTY, ACTIVITIES, ROOM_CATALOG } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,10 @@ export default async function HomePage({
 }) {
   const rooms = await getActiveRooms();
   const [settings, reviewSummary] = await Promise.all([getSiteSettings(), getPublishedReviews()]);
-  const guests = searchParams.guests ? Number(searchParams.guests) : 2;
+  const checkIn = typeof searchParams.checkIn === "string" && parseDateKey(searchParams.checkIn) ? searchParams.checkIn : undefined;
+  const checkOut = typeof searchParams.checkOut === "string" && parseDateKey(searchParams.checkOut) ? searchParams.checkOut : undefined;
+  const maxGuests = rooms.reduce((sum, room) => sum + room.maxGuests, 0);
+  const guests = Math.min(maxGuests, Math.max(1, Math.floor(Number(searchParams.guests) || 2)));
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -109,14 +113,15 @@ export default async function HomePage({
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
       <Hero />
       <AvailabilityBar
-        defaultCheckIn={searchParams.checkIn}
-        defaultCheckOut={searchParams.checkOut}
-        defaultGuests={Number.isFinite(guests) ? guests : 2}
+        defaultCheckIn={checkIn}
+        defaultCheckOut={checkOut}
+        defaultGuests={guests}
+        maxGuests={maxGuests}
       />
       <HomeExperience
         rooms={rooms}
-        checkIn={searchParams.checkIn}
-        checkOut={searchParams.checkOut}
+        checkIn={checkIn}
+        checkOut={checkOut}
         guests={Number.isFinite(guests) ? guests : 2}
       />
       <section className="mx-auto my-20 max-w-6xl px-4">

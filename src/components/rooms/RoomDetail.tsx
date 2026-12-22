@@ -1,16 +1,50 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookingModal } from "@/components/booking/BookingModal";
 import { PhotoGallery } from "@/components/rooms/PhotoGallery";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatInr } from "@/lib/utils";
+import { DateRangePicker } from "@/components/booking/DateRangePicker";
+import { Input } from "@/components/ui/input";
+import Link from "next/link";
+import { addDays, formatInr, parseDateKey, todayKeyIst, toDateKey } from "@/lib/utils";
 import type { PublicRoom } from "@/lib/rooms";
 import { PROPERTY } from "@/lib/constants";
 
 export function RoomDetail({ room }: { room: PublicRoom }) {
   const [open, setOpen] = useState(false);
+  const [dates, setDates] = useState<{ checkIn?: string; checkOut?: string }>({});
+  const [guests, setGuests] = useState(Math.min(2, room.maxGuests));
+  const [occupied, setOccupied] = useState<string[]>([]);
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [quote, setQuote] = useState<{ available: boolean; totalAmount: number; nights: number } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/rooms/${room.slug}/occupied`, { signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      setOccupied((await response.json()).dates);
+      setCalendarLoaded(true);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [room.slug]);
+  useEffect(() => {
+    setQuote(null);
+    setError("");
+    if (!dates.checkIn || !dates.checkOut || guests < 1 || guests > room.maxGuests) { setChecking(false); return; }
+    const controller = new AbortController();
+    setChecking(true);
+    fetch(`/api/bookings/availability?roomId=${room.id}&checkIn=${dates.checkIn}&checkOut=${dates.checkOut}&guests=${guests}`, { signal: controller.signal })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok || !data.results?.[0]) throw new Error("Live availability is temporarily unavailable.");
+        setQuote(data.results[0]);
+      }).catch(error => { if (!controller.signal.aborted) setError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    return () => controller.abort();
+  }, [dates.checkIn, dates.checkOut, guests, room.id, room.maxGuests]);
 
   return (
     <main className="pt-24">
@@ -34,12 +68,21 @@ export function RoomDetail({ room }: { room: PublicRoom }) {
           <p className="mt-6 text-sm text-muted-foreground">
             Check-in {PROPERTY.checkIn} · Check-out {PROPERTY.checkOut}
           </p>
-          <Button className="mt-6 w-full" size="lg" onClick={() => setOpen(true)}>
-            Book this room
-          </Button>
+          <div className="mt-6 space-y-3 rounded-2xl border p-4">
+            <h2 className="font-serif text-xl">Check availability</h2>
+            <DateRangePicker {...dates} bookedDates={occupied} availabilityKnown={calendarLoaded} availabilityThrough={toDateKey(addDays(parseDateKey(todayKeyIst())!, 365))} onChange={setDates} />
+            <label className="block text-sm">Guests<Input type="number" min={1} max={room.maxGuests} value={guests || ""} onChange={event => setGuests(Number(event.target.value))} /></label>
+            <div aria-live="polite" className="text-sm">
+              {checking && "Checking live dates..."}
+              {error && <p className="text-destructive">{error}</p>}
+              {quote && <p className={quote.available ? "text-emerald-700" : "text-destructive"}>{quote.available ? `Available - ${formatInr(quote.totalAmount)} for ${quote.nights} night(s)` : "This room is unavailable for these dates."}</p>}
+            </div>
+            <Button className="w-full" size="lg" disabled={!room.isActive || checking || !quote?.available} onClick={() => setOpen(true)}>Book this room</Button>
+            <Button className="w-full" variant="outline" asChild><Link href={dates.checkIn && dates.checkOut ? `/?checkIn=${dates.checkIn}&checkOut=${dates.checkOut}&guests=${guests}#rooms` : "/#rooms"}>Check other rooms or book for a larger group</Link></Button>
+          </div>
         </div>
       </div>
-      <BookingModal room={room} open={open} onOpenChange={setOpen} />
+      <BookingModal room={room} open={open} onOpenChange={setOpen} initialCheckIn={dates.checkIn} initialCheckOut={dates.checkOut} initialGuests={guests} />
     </main>
   );
 }

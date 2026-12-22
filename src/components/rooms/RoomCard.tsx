@@ -7,14 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { GalleryTrigger } from "@/components/rooms/PhotoGallery";
 import { formatInr } from "@/lib/utils";
+import type { RoomOption } from "@/lib/room-allocation";
 import type { PublicRoom } from "@/lib/rooms";
 
 type RoomCardProps = {
   room: PublicRoom;
+  availability?: RoomOption;
+  requestedGuests?: number;
+  checking?: boolean;
   onBook?: (room: PublicRoom) => void;
 };
 
-export function RoomCard({ room, onBook }: RoomCardProps) {
+export function RoomCard({ room, onBook, availability, requestedGuests, checking }: RoomCardProps) {
   return (
     <article className="overflow-hidden rounded-3xl border bg-card shadow-soft">
       <GalleryTrigger images={room.images} alt={room.name} className="group relative aspect-[16/11] w-full">
@@ -35,6 +39,7 @@ export function RoomCard({ room, onBook }: RoomCardProps) {
       <div className="space-y-4 p-5">
         <div>
           <h3 className="font-serif text-2xl leading-tight">{room.name}</h3>
+          {availability && <p className={`mt-2 text-sm font-medium ${availability.available ? "text-emerald-700" : "text-rose-700"}`}>{availability.available ? room.maxGuests >= (requestedGuests ?? 1) ? "Available for your group" : "Available as part of a room combination" : "Unavailable for selected dates"}</p>}
           <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{room.description}</p>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
@@ -54,12 +59,12 @@ export function RoomCard({ room, onBook }: RoomCardProps) {
         </div>
         <div className="flex items-end justify-between gap-3 border-t pt-4">
           <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">From</p>
-            <p className="font-serif text-2xl">{formatInr(room.basePrice)}</p>
-            <p className="text-xs text-muted-foreground">per night</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">{availability ? "Stay price" : "From"}</p>
+            <p className="font-serif text-2xl">{formatInr(availability?.totalAmount ?? room.basePrice)}</p>
+            <p className="text-xs text-muted-foreground">{availability ? "total stay" : "per night"}</p>
           </div>
           <div className="flex flex-col gap-2">
-            <Button onClick={() => onBook?.(room)}>Book now</Button>
+            <Button disabled={checking || Boolean(availability && (!availability.available || room.maxGuests < (requestedGuests ?? 1)))} onClick={() => onBook?.(room)}>{checking ? "Checking..." : availability && !availability.available ? "Unavailable" : availability && room.maxGuests < (requestedGuests ?? 1) ? "Choose combination" : "Book now"}</Button>
             <Button variant="outline" asChild>
               <Link href={`/rooms/${room.slug}`}>
                 <Mountain className="mr-1.5 h-4 w-4" />

@@ -1,6 +1,6 @@
 import { Booking, PaymentStatus } from "@prisma/client";
 import { prisma } from "./prisma";
-import { addDays, eachNight, parseDateKey, startOfDay, toDateKey } from "./utils";
+import { addDays, eachNight, parseDateKey, startOfDay, toDateKey, todayKeyIst } from "./utils";
 
 const BLOCKING_STATUSES: PaymentStatus[] = ["PAID", "PENDING"];
 
@@ -76,7 +76,7 @@ export async function isRoomAvailable(
 
 export async function getOccupiedDates(roomId: string, monthsAhead = 12) {
   await expireStalePendingBookings();
-  const from = startOfDay(new Date());
+  const from = parseDateKey(todayKeyIst())!;
   const to = addDays(from, monthsAhead * 31);
   const bookings = await getBlockingBookings(roomId, from, to);
   return Array.from(bookedNightKeys(bookings));
@@ -91,7 +91,7 @@ export function parseStayDates(checkIn: string, checkOut: string) {
   if (end <= start) {
     throw new Error("Check-out must be after check-in.");
   }
-  const today = startOfDay(new Date());
+  const today = parseDateKey(todayKeyIst())!;
   if (start < today) {
     throw new Error("Check-in cannot be in the past.");
   }

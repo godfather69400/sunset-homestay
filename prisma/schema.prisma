@@ -59,6 +59,9 @@ model Room {
 model Booking {
   id                 String         @id @default(cuid())
   bookingNumber      String         @unique
+  groupRef           String?
+  refundStatus       String?
+  razorpayRefundId   String?
   roomId             String
   room               Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
   guestName          String
@@ -75,9 +78,12 @@ model Booking {
   razorpayOrderId    String?
   razorpayPaymentId  String?        @unique
   icalUid            String?
+  invoiceIssuedAt    DateTime?
   notes              String?
   whatsappSentAt     DateTime?
   whatsappError      String?
+  emailSentAt        DateTime?
+  emailError         String?
   cancelledAt        DateTime?
   cancelledBy        String?
   refundAmount       Int?
@@ -89,6 +95,7 @@ model Booking {
   @@index([roomId, checkIn, checkOut])
   @@index([paymentStatus])
   @@index([razorpayOrderId])
+  @@index([groupRef])
 }
 
 model PriceOverride {

@@ -1,0 +1,32 @@
+﻿import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { refreshStaleCalendars } from "@/lib/ical";
+import { expireStalePendingBookings } from "@/lib/availability";
+import { addDays, eachNight, parseDateKey, todayKeyIst, toDateKey } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+export async function GET() {
+  try {
+    await refreshStaleCalendars();
+    await expireStalePendingBookings();
+    const from = parseDateKey(todayKeyIst())!;
+    const to = addDays(from, 366);
+    const rooms = await prisma.room.findMany({
+      where: { isActive: true },
+      select: { maxGuests: true, bookings: {
+        where: { paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: to }, checkOut: { gt: from } },
+        select: { checkIn: true, checkOut: true },
+      } },
+    });
+    const dates: Record<string, { rooms: number; capacity: number }> = {};
+    for (const night of eachNight(from, to)) {
+      const open = rooms.filter(room => !room.bookings.some(booking => booking.checkIn <= night && booking.checkOut > night));
+      dates[toDateKey(night)] = { rooms: open.length, capacity: open.reduce((sum, room) => sum + room.maxGuests, 0) };
+    }
+    return NextResponse.json({ dates });
+  } catch {
+    return NextResponse.json({ error: "Could not load live availability." }, { status: 503 });
+  }
+}

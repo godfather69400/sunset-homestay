@@ -22,9 +22,9 @@ export function toDateKey(date: Date) {
 
 export function parseDateKey(value: string) {
   const [year, month, day] = value.split("-").map(Number);
-  if (!year || !month || !day) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !year || !month || !day) return null;
   const date = new Date(year, month - 1, day);
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(date.getTime()) || toDateKey(date) !== value) return null;
   return date;
 }
 

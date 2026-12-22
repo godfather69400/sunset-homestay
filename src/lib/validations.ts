@@ -3,19 +3,28 @@ import { z } from "zod";
 export const availabilityQuerySchema = z.object({
   checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  guests: z.coerce.number().int().min(1).max(8).default(2),
+  guests: z.coerce.number().int().min(1).max(32).default(2),
   roomId: z.string().optional(),
 });
 
 export const createOrderSchema = z.object({
-  roomId: z.string().min(1),
+  roomId: z.string().min(1).optional(),
+  roomIds: z.array(z.string().min(1)).min(1).max(16).optional(),
   checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  guests: z.coerce.number().int().min(1).max(8),
+  guests: z.coerce.number().int().min(1).max(32),
   guestName: z.string().min(2).max(80),
   guestPhone: z.string().min(10).max(20),
-  guestEmail: z.string().email(),
-});
+  guestEmail: z
+    .string()
+    .trim()
+    .optional()
+    .or(z.literal(""))
+    .transform((value) => (value ?? "").toLowerCase())
+    .refine((value) => value === "" || z.string().email().safeParse(value).success, {
+      message: "Enter a valid email",
+    }),
+}).refine(data => Boolean(data.roomId || data.roomIds?.length), { message: "Choose rooms for your stay." });
 
 export const adminLoginSchema = z.object({
   password: z.string().min(1),
@@ -60,10 +69,13 @@ export const priceRangeSchema = z.object({
 
 export const bookingUpdateSchema = z.object({
   id: z.string().min(1),
+  issueInvoice: z.boolean().optional(),
+  manualRefundAmount: z.coerce.number().int().min(0).max(2000000).optional(),
   paymentStatus: z.enum(["PENDING", "PAID", "FAILED", "CANCELLED"]).optional(),
   notes: z.string().max(400).optional(),
   razorpayPaymentId: z.string().max(80).optional(),
-  totalAmount: z.coerce.number().int().min(0).max(200000).optional(),
+  totalAmount: z.coerce.number().int().min(0).max(2000000).optional(),
+  depositAmount: z.coerce.number().int().min(0).max(2000000).optional(),
   guestName: z.string().min(2).max(80).optional(),
   guestPhone: z.string().min(5).max(20).optional(),
 });
@@ -120,6 +132,22 @@ export const bookingLookupSchema = z
 // Cancelling is destructive, so it always requires the exact booking ID that
 // a successful lookup already resolved — never just a phone number alone.
 export const bookingCancelSchema = z.object({
+  releaseOnly: z.boolean().optional(),
   bookingNumber: z.string().trim().min(4).max(40),
   guestPhone: z.string().trim().min(5).max(20),
 });
+
+export const adminInvoiceSchema = z.object({
+  roomId: z.string().min(1),
+  guestName: z.string().trim().min(2).max(80),
+  guestPhone: z.string().trim().max(20),
+  guestEmail: z.union([z.string().trim().email(), z.literal("")]),
+  guestCount: z.coerce.number().int().min(1).max(8),
+  checkIn: z.string(),
+  checkOut: z.string(),
+  totalAmount: z.coerce.number().int().min(0).max(2000000),
+  depositAmount: z.coerce.number().int().min(0).max(2000000),
+  notes: z.string().trim().max(400).optional(),
+  existingReservation: z.boolean().default(false),
+  replaceManualBlocks: z.boolean().default(false),
+}).refine((data) => data.depositAmount <= data.totalAmount, { message: "Paid amount cannot exceed invoice total." });

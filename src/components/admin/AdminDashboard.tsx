@@ -39,6 +39,8 @@ type RoomRow = {
 type BookingRow = {
   id: string;
   bookingNumber: string;
+  groupRef?: string | null;
+  refundStatus?: string | null;
   guestName: string;
   guestPhone: string;
   guestEmail: string;
@@ -55,10 +57,13 @@ type BookingRow = {
   notes: string | null;
   whatsappSentAt: string | null;
   whatsappError: string | null;
+  emailSentAt: string | null;
+  emailError: string | null;
   cancelledAt?: string | null;
   cancelledBy?: string | null;
   refundAmount?: number | null;
   createdAt: string;
+  invoiceIssuedAt?: string | null;
   roomName: string;
 };
 
@@ -82,15 +87,16 @@ export function AdminDashboard() {
   const [days, setDays] = useState<string[]>([]);
   const [rooms, setRooms] = useState<RoomRow[]>([]);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
+  const [bookingQuery, setBookingQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
-  async function load(nextMonth = month) {
+  async function load(nextMonth = month, query = bookingQuery) {
     setLoading(true);
     try {
       const [calRes, bookRes] = await Promise.all([
         fetch(`/api/admin/calendar?month=${nextMonth}`),
-        fetch("/api/admin/bookings"),
+        fetch(`/api/admin/bookings?q=${encodeURIComponent(query)}`),
       ]);
       const cal = await calRes.json().catch(() => ({}));
       const book = bookRes.ok ? await bookRes.json() : { bookings: [] };
@@ -199,7 +205,9 @@ export function AdminDashboard() {
       toast.error(`Saved, but pull failed: ${data.syncError}`);
     } else {
       const imported = data.sync?.imported ?? 0;
-      toast.success(`Saved and pulled ${imported} night block${imported === 1 ? "" : "s"}`);
+      const released = data.sync?.released ?? 0;
+      if (data.sync?.errors?.length) toast.error("Saved with calendar conflicts. Check OTA sync.");
+      else toast.success(`Saved: ${imported} reservations, ${released} released`);
     }
     await load();
   }
@@ -214,7 +222,7 @@ export function AdminDashboard() {
     { id: "rooms", label: "Room details & amenities" },
     { id: "rates", label: "Room prices" },
     { id: "website", label: "Website copy" },
-    { id: "bookings", label: "Payments" },
+    { id: "bookings", label: "Bookings & invoices" },
     { id: "ota", label: "OTA sync" },
   ];
 
@@ -244,7 +252,8 @@ export function AdminDashboard() {
                 return;
               }
               const results = Array.isArray(data.results) ? data.results : [];
-              const failed = results.filter((item: { ok?: boolean }) => item.ok === false);
+              const failed = results.filter((item: { ok?: boolean; errors?: string[] }) => item.ok === false || Boolean(item.errors?.length));
+              const released = results.reduce((sum: number, item: { released?: number }) => sum + (item.released ?? 0), 0);
               const imported = results.reduce(
                 (sum: number, item: { imported?: number }) => sum + (item.imported ?? 0),
                 0,
@@ -254,7 +263,7 @@ export function AdminDashboard() {
                   `Pulled with ${failed.length} error${failed.length === 1 ? "" : "s"}. Check OTA sync for details.`,
                 );
               } else {
-                toast.success(`OTA calendars pulled in (${imported} night blocks)`);
+                toast.success(`OTA sync complete: ${imported} reservations, ${released} released`);
               }
               await load(month);
             }}
@@ -350,7 +359,14 @@ export function AdminDashboard() {
       )}
 
       {tab === "bookings" && (
-        <BookingsPanel bookings={bookings} onSaved={() => load(month)} />
+        <div className="space-y-4">
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void load(month); }}>
+            <Input aria-label="Search bookings and invoices" placeholder="Search name, booking number, phone or email" value={bookingQuery} onChange={(event) => setBookingQuery(event.target.value)} />
+            <Button type="submit" variant="outline">Search</Button>
+            <Button type="button" variant="ghost" onClick={() => { setBookingQuery(""); void load(month, ""); }}>Clear</Button>
+          </form>
+          <BookingsPanel bookings={bookings} rooms={rooms} onSaved={() => load(month)} />
+        </div>
       )}
 
       {tab === "ota" && (
@@ -658,11 +674,70 @@ function RatesPanel({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Promi
   );
 }
 
+function InvoiceForm({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...values, existingReservation: values.existingReservation === "on", replaceManualBlocks: values.replaceManualBlocks === "on" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Invoice creation failed");
+        return;
+      }
+      setCreatedId(data.id);
+      form.reset();
+      toast.success("Invoice generated and reservation confirmed");
+      await onSaved();
+    } catch {
+      toast.error("Could not create invoice");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-2xl border bg-card p-5">
+      <h2 className="font-serif text-2xl">Generate invoice</h2>
+      <p className="text-sm text-muted-foreground">Enter any stay dates, including past stays. The invoice is dated today and the room is reserved for the selected nights.</p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="space-y-1 text-sm">Guest name<Input name="guestName" required minLength={2} maxLength={80} /></label>
+        <label className="space-y-1 text-sm">Phone (optional)<Input name="guestPhone" type="tel" maxLength={20} /></label>
+        <label className="space-y-1 text-sm">Email (optional)<Input name="guestEmail" type="email" /></label>
+        <label className="space-y-1 text-sm">Room<select name="roomId" required className="h-10 w-full rounded-md border bg-background px-3"><option value="">Select room</option>{rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select></label>
+        <label className="space-y-1 text-sm">Check-in<Input name="checkIn" required type="date" /></label>
+        <label className="space-y-1 text-sm">Check-out<Input name="checkOut" required type="date" /></label>
+        <label className="space-y-1 text-sm">Guests<Input name="guestCount" required type="number" min={1} max={8} defaultValue={1} /></label>
+        <label className="space-y-1 text-sm">Total (INR)<Input name="totalAmount" required type="number" min={0} max={2000000} /></label>
+        <label className="space-y-1 text-sm">Amount received (INR)<Input name="depositAmount" required type="number" min={0} defaultValue={0} /></label>
+        <label className="space-y-1 text-sm sm:col-span-2">Notes (optional)<Input name="notes" maxLength={400} /></label>
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input name="existingReservation" type="checkbox" /> Invoice an existing confirmed reservation with exactly these room and stay dates</label>
+      <label className="flex items-center gap-2 text-sm"><input name="replaceManualBlocks" type="checkbox" /> Replace existing manual holds within these dates with this booking</label>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={saving || !rooms.length}>{saving ? "Generating..." : "Generate invoice & reserve"}</Button>
+        {createdId && <Button asChild variant="outline"><a href={`/admin/invoice/${createdId}`} target="_blank" rel="noopener noreferrer">View / print generated invoice</a></Button>}
+      </div>
+    </form>
+  );
+}
+
 function BookingsPanel({
   bookings,
+  rooms,
   onSaved,
 }: {
   bookings: BookingRow[];
+  rooms: RoomRow[];
   onSaved: () => Promise<void>;
 }) {
   async function updateStatus(id: string, paymentStatus: BookingRow["paymentStatus"]) {
@@ -697,10 +772,58 @@ function BookingsPanel({
     await onSaved();
   }
 
+  async function issueInvoice(booking: BookingRow) {
+    const res = await fetch("/api/admin/bookings", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: booking.id, issueInvoice: true }),
+    });
+    if (!res.ok) {
+      toast.error("Could not issue invoice");
+      return;
+    }
+    toast.success("Invoice issued with today's date");
+    await onSaved();
+  }
+
+  async function recordManualRefund(booking: BookingRow) {
+    const value = window.prompt("Amount actually returned to the guest (INR). Check the gateway first to avoid a duplicate refund.", String(booking.refundAmount ?? 0));
+    if (value === null || !value.trim()) return;
+    const manualRefundAmount = Number(value);
+    if (!Number.isInteger(manualRefundAmount) || manualRefundAmount < 0) return;
+    if (!window.confirm("Confirm this refund has already been completed. This records the refund.")) return;
+    const res = await fetch("/api/admin/bookings", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: booking.id, manualRefundAmount }),
+    });
+    if (!res.ok) { toast.error("Could not record refund. Check the amount and reservation status."); return; }
+    toast.success("Refund recorded");
+    await onSaved();
+  }
+
+  async function recordPayment(booking: BookingRow) {
+    const amount = window.prompt("Total amount received so far (INR)", String(booking.depositAmount));
+    if (amount === null || !amount.trim()) return;
+    const depositAmount = Number(amount);
+    if (!Number.isInteger(depositAmount) || depositAmount < 0 || depositAmount > booking.totalAmount) {
+      toast.error("Enter an amount between zero and the invoice total");
+      return;
+    }
+    const res = await fetch("/api/admin/bookings", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: booking.id, depositAmount }),
+    });
+    if (!res.ok) {
+      toast.error("Could not record payment");
+      return;
+    }
+    toast.success("Payment recorded");
+    await onSaved();
+  }
+
   async function cancelBooking(booking: BookingRow) {
     if (
       !window.confirm(
-        `Cancel booking ${booking.bookingNumber} for ${booking.guestName} (${booking.checkIn} → ${booking.checkOut})? This frees the room and cannot be undone from here.`,
+        `Cancel booking ${booking.bookingNumber} for ${booking.guestName} (${booking.checkIn} → ${booking.checkOut})? This frees the room, or all rooms in the same group reservation, and cannot be undone from here.`,
       )
     ) {
       return;
@@ -709,9 +832,10 @@ function BookingsPanel({
   }
 
   return (
-    <section className="space-y-2">
+    <section className="space-y-5">
+      <InvoiceForm rooms={rooms} onSaved={onSaved} />
       <p className="text-sm text-muted-foreground">
-        Only bookings taken directly on this site (plus paid walk-ins you enter here) show up below. OTA bookings
+        Direct bookings and owner-issued invoices show up below. Other OTA bookings
         imported from Airbnb/MMT/Booking.com appear as blocks on the Calendar tab — tap a booked cell there to see
         who it is or to cancel it.
       </p>
@@ -733,6 +857,8 @@ function BookingsPanel({
               <tr key={booking.id} className="border-t">
                 <td className="p-3">
                   <div className="font-medium">{booking.bookingNumber}</div>
+                  {booking.groupRef && <div className="text-xs text-muted-foreground">Group: {booking.groupRef}</div>}
+                  {booking.refundStatus && <div className="text-xs text-muted-foreground">Refund: {booking.refundStatus}</div>}
                   <div className="text-xs text-muted-foreground">
                     {booking.roomName} · {booking.source}
                   </div>
@@ -740,6 +866,9 @@ function BookingsPanel({
                 <td className="p-3">
                   {booking.guestName}
                   <div className="text-xs text-muted-foreground">{booking.guestPhone}</div>
+                  {booking.guestEmail ? (
+                    <div className="text-xs text-muted-foreground">{booking.guestEmail}</div>
+                  ) : null}
                 </td>
                 <td className="p-3">
                   {booking.checkIn} → {booking.checkOut}
@@ -768,8 +897,8 @@ function BookingsPanel({
                       updateStatus(booking.id, event.target.value as BookingRow["paymentStatus"])
                     }
                   >
-                    <option value="PENDING">PENDING</option>
-                    <option value="PAID">PAID</option>
+                    {!booking.invoiceIssuedAt && <option value="PENDING">PENDING</option>}
+                    <option value="PAID">{booking.invoiceIssuedAt ? "CONFIRMED" : "PAID"}</option>
                     <option value="FAILED">FAILED</option>
                     <option value="CANCELLED">CANCELLED</option>
                   </select>
@@ -785,13 +914,34 @@ function BookingsPanel({
                         ? "failed"
                         : "not sent"}
                   </div>
+                  <div>
+                    Email{" "}
+                    {booking.emailSentAt
+                      ? "sent"
+                      : booking.guestEmail
+                        ? booking.emailError
+                          ? "failed"
+                          : "not sent"
+                        : "not given"}
+                  </div>
                   {booking.whatsappError ? (
                     <div className="mt-1 text-destructive">{booking.whatsappError}</div>
+                  ) : null}
+                  {booking.emailError ? (
+                    <div className="mt-1 text-destructive">{booking.emailError}</div>
                   ) : null}
                   {booking.notes ? <div className="mt-1">{booking.notes}</div> : null}
                 </td>
                 <td className="p-3">
                   <div className="flex flex-col gap-2">
+                    {booking.invoiceIssuedAt && (
+                      <Button size="sm" variant="outline" asChild>
+                        <a href={`/admin/invoice/${booking.id}`} target="_blank" rel="noopener noreferrer">View / print invoice</a>
+                      </Button>
+                    )}
+                    {!booking.invoiceIssuedAt && booking.paymentStatus === "PAID" && <Button size="sm" variant="outline" onClick={() => issueInvoice(booking)}>Issue invoice</Button>}
+                    {booking.invoiceIssuedAt && !booking.groupRef && !booking.razorpayPaymentId && booking.paymentStatus !== "CANCELLED" && <Button size="sm" variant="outline" onClick={() => recordPayment(booking)}>Record payment</Button>}
+                    {booking.paymentStatus === "CANCELLED" && booking.refundStatus === "MANUAL" && <Button size="sm" variant="outline" onClick={() => recordManualRefund(booking)}>Record completed refund</Button>}
                     <Button size="sm" variant="outline" onClick={() => saveNote(booking)}>
                       Edit details
                     </Button>
@@ -810,11 +960,17 @@ function BookingsPanel({
                           await onSaved();
                           return;
                         }
-                        toast.success("WhatsApp sent to guest and homestay");
+                        toast.success(
+                          data.emailSent
+                            ? "WhatsApp and email sent"
+                            : data.emailSkipped
+                              ? "WhatsApp sent (guest had no email)"
+                              : "WhatsApp sent",
+                        );
                         await onSaved();
                       }}
                     >
-                      Send WhatsApp
+                      Send WhatsApp / email
                     </Button>
                     {booking.paymentStatus !== "CANCELLED" && (
                       <Button size="sm" variant="destructive" onClick={() => cancelBooking(booking)}>
@@ -828,7 +984,7 @@ function BookingsPanel({
             {!bookings.length && (
               <tr>
                 <td className="p-6 text-muted-foreground" colSpan={7}>
-                  No direct guest payments yet. UPI bookings taken on this site will show up here.
+                  No matching bookings or invoices.
                 </td>
               </tr>
             )}
@@ -856,19 +1012,19 @@ function OtaPanel({
           <li>
             This website publishes a live calendar for each room at{" "}
             <code>/api/ical/&lt;room-slug&gt;.ics</code>. Airbnb, MakeMyTrip/Goibibo and Booking.com import that URL so
-            a direct UPI booking immediately blocks those nights on the OTA.
+            direct and manual bookings are included on the next OTA refresh. Use the channel-specific export links below to avoid sending a platform its own reservations.
           </li>
           <li>
             Each OTA also gives you an export .ics URL. Paste it below and tap <strong>Save import</strong> — that
             also pulls their dates immediately. Use <strong>Pull OTA dates</strong> at the top any time you want an
-            instant refresh of all rooms. A background job also pulls once a day automatically (our free hosting
+            instant refresh of all rooms. Calendar use also refreshes feeds older than 15 minutes. A background job pulls once a day automatically (our free hosting
             plan only allows daily automatic jobs — use the Pull button above whenever you want it sooner).
           </li>
           <li>
             We cannot see inside the OTA&apos;s own system, so we cannot confirm they have pulled our calendar — that
             depends on how often each OTA refreshes on their side. If a guest ever books the same night on two
             platforms, our sync detects the overlap and texts you (and the developer) a “double-booking risk” alert
-            on WhatsApp instead of silently importing it, so you can cancel the duplicate manually.
+            on WhatsApp while retaining both reservations, so you can resolve the conflict without losing availability records.
           </li>
           <li>
             Google already lists the house as{" "}
@@ -924,10 +1080,15 @@ function OtaPanel({
             <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-2">
               <div className="font-medium">{room.name}</div>
               <Button type="button" size="sm" variant="outline" onClick={() => copy(exportUrl)}>
-                Copy export URL for OTAs
+                Copy general export URL
               </Button>
             </div>
             <p className="md:col-span-4 break-all text-xs text-muted-foreground">{exportUrl}</p>
+            <div className="md:col-span-4 flex flex-wrap gap-2">
+              {(["MMT", "AIRBNB", "BOOKING_COM"] as const).map(channel => (
+                <Button key={channel} type="button" size="sm" variant="outline" onClick={() => copy(`${exportUrl}?channel=${channel}`)}>Copy {channel} export URL</Button>
+              ))}
+            </div>
             <div>
               <Label>OTA</Label>
               <select name="otaName" className="mt-1 h-11 w-full rounded-xl border bg-card px-3 text-sm" defaultValue="MMT">

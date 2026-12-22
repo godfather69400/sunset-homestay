@@ -1,18 +1,20 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { format } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { CalendarDays } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { parseDateKey } from "@/lib/utils";
+import { eachNight, parseDateKey, todayKeyIst, toDateKey } from "@/lib/utils";
 
 type DateRangePickerProps = {
   checkIn?: string;
   checkOut?: string;
   bookedDates?: string[];
+  availabilityKnown?: boolean;
+  availabilityThrough?: string;
   onChange: (range: { checkIn?: string; checkOut?: string }) => void;
   numberOfMonths?: number;
 };
@@ -21,6 +23,8 @@ export function DateRangePicker({
   checkIn,
   checkOut,
   bookedDates = [],
+  availabilityKnown = false,
+  availabilityThrough,
   onChange,
   numberOfMonths = 1,
 }: DateRangePickerProps) {
@@ -31,22 +35,19 @@ export function DateRangePicker({
     return { from: from ?? undefined, to: to ?? undefined };
   }, [checkIn, checkOut]);
 
-  const disabled = useMemo(() => {
-    const booked = bookedDates
-      .map((value) => parseDateKey(value))
-      .filter((value): value is Date => Boolean(value));
-    return [{ before: new Date() }, ...booked];
-  }, [bookedDates]);
-
-  const label =
-    checkIn && checkOut
-      ? `${format(parseDateKey(checkIn)!, "dd MMM")} – ${format(parseDateKey(checkOut)!, "dd MMM")}`
-      : "Select dates";
+  const [rangeError, setRangeError] = useState("");
+  const [open, setOpen] = useState(false);
+  const booked = useMemo(() => new Set(bookedDates), [bookedDates]);
+  const today = parseDateKey(todayKeyIst())!;
+  const choosingEnd = Boolean(checkIn && !checkOut);
+  const label = selected?.from && selected.to
+    ? `${format(selected.from, "dd MMM")} - ${format(selected.to, "dd MMM")}`
+    : selected?.from ? `${format(selected.from, "dd MMM")} - choose checkout` : "Select dates";
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="h-12 w-full justify-start rounded-2xl font-normal">
+        <Button type="button" variant="outline" className="h-12 w-full justify-start rounded-2xl font-normal">
           <CalendarDays className="mr-2 h-4 w-4" />
           {label}
         </Button>
@@ -56,16 +57,28 @@ export function DateRangePicker({
           mode="range"
           selected={selected}
           numberOfMonths={numberOfMonths}
-          disabled={disabled}
-          onSelect={(range) => {
-            onChange({
-              checkIn: range?.from ? format(range.from, "yyyy-MM-dd") : undefined,
-              checkOut: range?.to ? format(range.to, "yyyy-MM-dd") : undefined,
-            });
+          disabled={date => date < today || (!choosingEnd && booked.has(toDateKey(date)))}
+          modifiers={{ occupied: date => booked.has(toDateKey(date)), available: date => availabilityKnown && date >= today && (!availabilityThrough || toDateKey(date) <= availabilityThrough) && !booked.has(toDateKey(date)) }}
+          modifiersClassNames={{ occupied: "text-rose-700 bg-rose-50", available: "text-emerald-800 bg-emerald-50" }}
+          defaultMonth={selected?.from ?? today}
+          onSelect={(_, clicked) => {
+            setRangeError("");
+            const clickedKey = toDateKey(clicked);
+            if (choosingEnd && selected?.from && clicked > selected.from) {
+              if (eachNight(selected.from, clicked).some(night => booked.has(toDateKey(night)))) {
+                setRangeError("There is an unavailable night in that range. Choose an earlier checkout or a new check-in.");
+                return;
+              }
+              onChange({ checkIn, checkOut: clickedKey });
+              setOpen(false);
+            } else if (!booked.has(clickedKey)) {
+              onChange({ checkIn: clickedKey, checkOut: undefined });
+            }
           }}
         />
-        <p className="px-3 pb-2 text-xs text-muted-foreground">
-          Check-in 12:00 PM · Check-out 10:00 AM. Greyed dates are already booked via direct or OTA calendars.
+        {rangeError && <p role="alert" className="max-w-xs px-3 pb-2 text-xs text-destructive">{rangeError}</p>}
+        <p className="max-w-xs px-3 pb-2 text-xs text-muted-foreground">
+          Check-in 12:00 PM &middot; Check-out 10:00 AM. {availabilityKnown ? "Green nights have capacity; red nights do not. You can check out on a red date." : "Choose check-in, then checkout. Live availability is checked for your full stay."}
         </p>
       </PopoverContent>
     </Popover>

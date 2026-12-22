@@ -17,7 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DateRangePicker } from "@/components/booking/DateRangePicker";
-import { formatInr } from "@/lib/utils";
+import { addDays, formatInr, parseDateKey, todayKeyIst, toDateKey } from "@/lib/utils";
+import { allocateGuests } from "@/lib/room-allocation";
 import { splitDeposit } from "@/lib/pricing";
 import { PROPERTY } from "@/lib/constants";
 import type { PublicRoom } from "@/lib/rooms";
@@ -25,8 +26,15 @@ import type { PublicRoom } from "@/lib/rooms";
 const guestSchema = z.object({
   guestName: z.string().min(2, "Please enter your name"),
   guestPhone: z.string().min(10, "Enter a valid phone"),
-  guestEmail: z.string().email("Enter a valid email"),
-  guests: z.coerce.number().min(1).max(8),
+  guestEmail: z
+    .string()
+    .trim()
+    .optional()
+    .or(z.literal(""))
+    .refine((value) => !value || z.string().email().safeParse(value).success, {
+      message: "Enter a valid email",
+    }),
+  guests: z.coerce.number().int().min(1).max(32),
 });
 
 type GuestForm = z.infer<typeof guestSchema>;
@@ -35,6 +43,7 @@ type QuoteNight = { date: string; amount: number; weekend: boolean; overridden: 
 
 type BookingModalProps = {
   room: PublicRoom | null;
+  additionalRooms?: PublicRoom[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialCheckIn?: string;
@@ -64,17 +73,24 @@ function loadRazorpay() {
 
 export function BookingModal({
   room,
+  additionalRooms = [],
   open,
   onOpenChange,
   initialCheckIn,
   initialCheckOut,
   initialGuests = 2,
 }: BookingModalProps) {
+  const selectedRooms = room ? [room, ...additionalRooms] : [];
+  const roomIds = selectedRooms.map(item => item.id).join(",");
+  const capacity = selectedRooms.reduce((sum, item) => sum + item.maxGuests, 0);
   const [checkIn, setCheckIn] = useState(initialCheckIn);
   const [checkOut, setCheckOut] = useState(initialCheckOut);
   const [bookedDates, setBookedDates] = useState<string[]>([]);
-  const [quote, setQuote] = useState<{ totalAmount: number; nights: number; breakdown: QuoteNight[] } | null>(null);
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
+  const [quote, setQuote] = useState<{ totalAmount: number; nights: number; breakdown: QuoteNight[]; roomTotals: number[] } | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [depositPercent, setDepositPercent] = useState(100);
   const [cancellationPolicy, setCancellationPolicy] = useState<{
@@ -107,52 +123,72 @@ export function BookingModal({
     },
   });
   const guests = form.watch("guests");
+  const resetGuestCount = form.setValue;
 
   useEffect(() => {
     setCheckIn(initialCheckIn);
     setCheckOut(initialCheckOut);
-  }, [initialCheckIn, initialCheckOut, room?.id]);
+    resetGuestCount("guests", Math.max(1, Math.min(initialGuests, capacity || initialGuests)));
+  }, [initialCheckIn, initialCheckOut, initialGuests, roomIds, capacity, resetGuestCount]);
 
   useEffect(() => {
-    if (!room || room.id.startsWith("fallback-")) return;
-    fetch(`/api/rooms/${room.slug}/occupied`)
-      .then((res) => res.json())
-      .then((data) => setBookedDates(data.dates ?? []))
-      .catch(() => setBookedDates([]));
-  }, [room]);
+    if (!open || !roomIds || roomIds.includes("fallback-")) return;
+    const controller = new AbortController();
+    setBookedDates([]);
+    setCalendarLoaded(false);
+    const ids = roomIds.split(",");
+    Promise.all(ids.map(id => fetch(`/api/rooms/${id}/occupied`, { signal: controller.signal }).then(async res => {
+      if (!res.ok) throw new Error("Calendar unavailable");
+      return (await res.json()).dates as string[];
+    }))).then(dates => { setBookedDates(Array.from(new Set(dates.flat()))); setCalendarLoaded(true); }).catch(() => {});
+    return () => controller.abort();
+  }, [roomIds, open]);
 
   useEffect(() => {
-    if (!room || !checkIn || !checkOut || room.id.startsWith("fallback-")) {
-      setQuote(null);
-      setAvailable(null);
+    setQuote(null);
+    setAvailable(null);
+    setAvailabilityError("");
+    if (!open || !roomIds || !checkIn || !checkOut || checkOut <= checkIn || roomIds.includes("fallback-")) { setChecking(false); return; }
+    if (!Number.isInteger(Number(guests)) || Number(guests) < roomIds.split(",").length || Number(guests) > capacity) {
+      setAvailable(false);
+      setAvailabilityError(`These rooms accommodate up to ${capacity} guests. Select suitable rooms and guest count.`);
+      setChecking(false);
       return;
     }
-
-    fetch(`/api/bookings/availability?roomId=${room.id}&checkIn=${checkIn}&checkOut=${checkOut}&guests=${guests}`)
-      .then((res) => res.json())
-      .then((data) => {
-        const result = data.results?.[0];
-        setAvailable(result?.available ?? false);
-        if (result) {
-          setQuote({
-            totalAmount: result.totalAmount,
-            nights: result.nights,
-            breakdown: result.breakdown,
-          });
-        }
+    const controller = new AbortController();
+    setChecking(true);
+    const params = new URLSearchParams({ checkIn, checkOut, guests: String(guests) });
+    if (!roomIds.includes(",")) params.set("roomId", roomIds);
+    fetch(`/api/bookings/availability?${params}`, { signal: controller.signal })
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Availability check failed");
+        const ids = roomIds.split(",");
+        const results = (data.results ?? []).filter((item: { roomId: string }) => ids.includes(item.roomId));
+        const free = results.length === ids.length && results.every((item: { available: boolean }) => item.available) && Boolean(allocateGuests(results, Number(guests)));
+        setAvailable(free);
+        if (!free) { setAvailabilityError("One or more selected rooms are unavailable for this stay. Try another date or room combination."); return; }
+        const breakdown = results[0].breakdown.map((night: QuoteNight, index: number) => ({
+          ...night, amount: results.reduce((sum: number, item: { breakdown: QuoteNight[] }) => sum + item.breakdown[index].amount, 0),
+        }));
+        const roomTotals = results.map((item: { totalAmount: number }) => item.totalAmount);
+        setQuote({ nights: results[0].nights, totalAmount: roomTotals.reduce((sum: number, total: number) => sum + total, 0), breakdown, roomTotals });
       })
-      .catch(() => setAvailable(false));
-  }, [room, checkIn, checkOut, guests]);
+      .catch(error => { if (!controller.signal.aborted) { setAvailable(false); setAvailabilityError(error.message); } })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    return () => controller.abort();
+  }, [roomIds, checkIn, checkOut, guests, capacity, open]);
 
+  const deposit = quote ? quote.roomTotals.reduce((sum, total) => sum + splitDeposit(total, depositPercent).depositAmount, 0) : 0;
   const canPay = useMemo(
     () => Boolean(room && checkIn && checkOut && available && quote && quote.nights > 0),
     [room, checkIn, checkOut, available, quote],
   );
 
   async function onSubmit(values: GuestForm) {
-    if (!room || !checkIn || !checkOut) return;
+    if (!room || !checkIn || !checkOut || !canPay || checking || submitting) return;
     if (room.id.startsWith("fallback-")) {
-      toast.error("Connect Supabase and seed rooms before taking live bookings.");
+      toast.error("Live booking is temporarily unavailable. Please contact the homestay.");
       return;
     }
 
@@ -163,7 +199,7 @@ export function BookingModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          roomId: room.id,
+          roomIds: roomIds.split(","),
           checkIn,
           checkOut,
           ...values,
@@ -174,19 +210,32 @@ export function BookingModal({
         throw new Error(data.error ?? "Could not start checkout");
       }
 
+      let verifying = false;
       const razorpay = new window.Razorpay!({
         key: data.razorpayKeyId,
         amount: data.amount * 100,
         currency: "INR",
         name: PROPERTY.name,
+        modal: { ondismiss: async () => {
+          if (verifying) return;
+          try {
+            const response = await fetch("/api/bookings/cancel", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ bookingNumber: data.bookingNumber, guestPhone: values.guestPhone, releaseOnly: true }),
+            });
+            if (!response.ok) toast.error(`Check reservation ${data.bookingNumber} under Manage booking before retrying.`);
+          } catch {
+            toast.error(`Check reservation ${data.bookingNumber} under Manage booking before retrying.`);
+          } finally { setSubmitting(false); }
+        } },
         description:
           data.balanceDue > 0
-            ? `${room.name} · ${data.nights} night(s) · advance payment`
-            : `${room.name} · ${data.nights} night(s)`,
+            ? `${selectedRooms.map(item => item.name).join(" + ")} · ${data.nights} night(s) · advance payment`
+            : `${selectedRooms.map(item => item.name).join(" + ")} · ${data.nights} night(s)`,
         order_id: data.razorpayOrderId,
         prefill: {
           name: values.guestName,
-          email: values.guestEmail,
+          email: values.guestEmail || undefined,
           contact: values.guestPhone,
         },
         theme: { color: "#C45C26" },
@@ -195,23 +244,26 @@ export function BookingModal({
           razorpay_payment_id: string;
           razorpay_signature: string;
         }) => {
-          const verify = await fetch("/api/bookings/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payment),
-          });
-          const verified = await verify.json();
-          if (!verify.ok) {
-            toast.error(verified.error ?? "Payment captured but confirmation is pending.");
-            return;
+          verifying = true;
+          try {
+            const verify = await fetch("/api/bookings/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payment),
+            });
+            const verified = await verify.json();
+            if (!verify.ok) throw new Error(verified.error || "Payment confirmation is pending.");
+            window.location.href = `/booking/success?ref=${verified.bookingNumber}`;
+          } catch {
+            toast.error("Payment confirmation is pending. Check your reservation before paying again.");
+            window.location.href = `/manage-booking?ref=${data.bookingNumber}`;
           }
-          window.location.href = `/booking/success?ref=${verified.bookingNumber}`;
         },
       });
       razorpay.open();
+      return;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Booking failed");
-    } finally {
       setSubmitting(false);
     }
   }
@@ -220,13 +272,14 @@ export function BookingModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Book {room?.name ?? "your stay"}</DialogTitle>
+          <DialogTitle>Book {selectedRooms.length > 1 ? `${selectedRooms.length} rooms` : room?.name ?? "your stay"}</DialogTitle>
           <DialogDescription>
-            Direct UPI / card checkout. Dates blocked instantly after payment so OTAs cannot double-book.
+            Review available rooms, stay dates and the total before paying securely with UPI or card.
           </DialogDescription>
         </DialogHeader>
 
         <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)}>
+          {selectedRooms.length > 1 && <div className="rounded-xl bg-muted p-3 text-sm">{selectedRooms.map(item => <p key={item.id}>{item.name} &middot; up to {item.maxGuests} guests</p>)}</div>}
           <div>
             <Label>Stay dates</Label>
             <div className="mt-2">
@@ -234,6 +287,8 @@ export function BookingModal({
                 checkIn={checkIn}
                 checkOut={checkOut}
                 bookedDates={bookedDates}
+                availabilityKnown={calendarLoaded}
+                availabilityThrough={toDateKey(addDays(parseDateKey(todayKeyIst())!, 365))}
                 numberOfMonths={1}
                 onChange={(range) => {
                   setCheckIn(range.checkIn);
@@ -250,25 +305,28 @@ export function BookingModal({
             </div>
             <div>
               <Label htmlFor="guests">Guests</Label>
-              <Input id="guests" type="number" min={1} max={room?.maxGuests ?? 4} className="mt-1" {...form.register("guests")} />
+              <Input id="guests" type="number" min={1} max={capacity || 4} className="mt-1" {...form.register("guests")} />
             </div>
             <div>
               <Label htmlFor="guestPhone">WhatsApp number</Label>
-              <Input id="guestPhone" className="mt-1" placeholder="98xxxxxxxx" {...form.register("guestPhone")} />
+              <Input id="guestPhone" className="mt-1" placeholder="98xxxxxxxx" required {...form.register("guestPhone")} />
+              <p className="mt-1 text-xs text-muted-foreground">Required. Confirmation is sent here.</p>
             </div>
             <div>
-              <Label htmlFor="guestEmail">Email</Label>
-              <Input id="guestEmail" type="email" className="mt-1" {...form.register("guestEmail")} />
+              <Label htmlFor="guestEmail">Email (optional)</Label>
+              <Input id="guestEmail" type="email" className="mt-1" placeholder="If you want a copy by mail" {...form.register("guestEmail")} />
             </div>
           </div>
 
+          {Object.values(form.formState.errors).map((error, index) => <p key={index} className="text-sm text-destructive">{error.message}</p>)}
+          {checking && <p className="text-sm text-muted-foreground">Checking availability...</p>}
           {available === false && (
             <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              Those dates are blocked on the live calendar. Try another range.
+              {availabilityError || "Rooms unavailable. Try other dates."}
             </p>
           )}
 
-          {quote && available && (
+          {quote && available && !checking && (
             <div className="rounded-2xl bg-muted p-4 text-sm">
               <div className="flex items-center justify-between">
                 <span>
@@ -289,7 +347,8 @@ export function BookingModal({
               </ul>
               {depositPercent < 100 ? (
                 (() => {
-                  const { depositAmount, balanceDue } = splitDeposit(quote.totalAmount, depositPercent);
+                  const depositAmount = deposit;
+                  const balanceDue = quote.totalAmount - deposit;
                   return (
                     <div className="mt-3 space-y-1 border-t pt-2">
                       <div className="flex justify-between font-medium text-foreground">
@@ -320,10 +379,10 @@ export function BookingModal({
             </p>
           )}
 
-          <Button type="submit" className="w-full" disabled={!canPay || submitting}>
+          <Button type="submit" className="w-full" disabled={!canPay || checking || submitting}>
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {depositPercent < 100 && quote
-              ? `Pay ${formatInr(splitDeposit(quote.totalAmount, depositPercent).depositAmount)} now`
+              ? `Pay ${formatInr(deposit)} now`
               : "Pay with UPI / Cards"}
           </Button>
         </form>

@@ -46,7 +46,7 @@ export async function getActiveRooms(): Promise<PublicRoom[]> {
       where: { isActive: true },
       orderBy: { sortOrder: "asc" },
     });
-    if (rooms.length) return rooms.map(withCatalogPhotos);
+    return rooms.map(withCatalogPhotos);
   } catch (error) {
     console.warn("Room query fell back to catalog", error);
   }

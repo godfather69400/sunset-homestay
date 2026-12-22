@@ -1,4 +1,4 @@
-import { eachNight, toDateKey } from "./utils";
+import { eachNight, parseDateKey, toDateKey } from "./utils";
 
 export type PriceOverrideLike = {
   date: Date | string;
@@ -85,13 +85,14 @@ export function computeCancellationRefund(
   now: Date = new Date(),
 ) {
   const msPerDay = 24 * 60 * 60 * 1000;
-  const daysUntilCheckIn = Math.ceil((startOfDayLocal(checkIn).getTime() - startOfDayLocal(now).getTime()) / msPerDay);
+  const indiaToday = parseDateKey(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(now))!;
+  const daysUntilCheckIn = Math.round((calendarDay(checkIn) - calendarDay(indiaToday)) / msPerDay);
   const isFree = daysUntilCheckIn >= policy.freeCancellationDays;
   const feeAmount = isFree ? 0 : Math.round((amountPaid * policy.cancellationFeePercent) / 100);
   const refundAmount = Math.max(0, amountPaid - feeAmount);
   return { daysUntilCheckIn, isFree, feeAmount, refundAmount };
 }
 
-function startOfDayLocal(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+function calendarDay(date: Date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
 }

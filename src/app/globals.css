@@ -49,3 +49,15 @@
   background:
     linear-gradient(180deg, rgba(28, 16, 8, 0.15) 0%, rgba(28, 16, 8, 0.45) 45%, rgba(20, 12, 8, 0.78) 100%);
 }
+
+
+@media print {
+  body:has(.invoice-sheet) {
+    background: white;
+  }
+  body:has(.invoice-sheet) > header,
+  body:has(.invoice-sheet) > footer,
+  body:has(.invoice-sheet) > section[aria-label] {
+    display: none;
+  }
+}

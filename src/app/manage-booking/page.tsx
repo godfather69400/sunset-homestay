@@ -12,6 +12,8 @@ type BookingDetails = {
   bookingNumber: string;
   guestPhone: string;
   roomName: string;
+  rooms?: { name: string; guests: number }[];
+  refundStatus?: string | null;
   checkIn: string;
   checkOut: string;
   guestCount: number;
@@ -41,12 +43,13 @@ export default function ManageBookingPage() {
   const [refundPreview, setRefundPreview] = useState<RefundPreview | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [canCancel, setCanCancel] = useState(false);
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [canReview, setCanReview] = useState(false);
   const [existingReview, setExistingReview] = useState<{ rating: number; comment: string } | null>(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [reviewing, setReviewing] = useState(false);
-  const [result, setResult] = useState<{ refundAmount: number; refundedAutomatically: boolean } | null>(null);
+  const [result, setResult] = useState<{ refundAmount: number; refundedAutomatically: boolean; refundStatus?: string } | null>(null);
 
   useEffect(() => {
     const ref = new URLSearchParams(window.location.search).get("ref");
@@ -60,6 +63,9 @@ export default function ManageBookingPage() {
       return;
     }
     setLoading(true);
+    setBooking(null);
+    setCanCancel(false);
+    setCanReview(false);
     setResult(null);
     try {
       const res = await fetch("/api/bookings/lookup", {
@@ -75,10 +81,11 @@ export default function ManageBookingPage() {
         setExistingReview(null);
         return;
       }
+      setIdentityConfirmed(Boolean(data.identityConfirmed));
       // Lock in the exact ID + phone the server matched — cancelling/reviewing
       // always uses these, even if the guest only typed one of the two above.
-      setBookingNumber(data.booking.bookingNumber);
-      setGuestPhone(data.booking.guestPhone);
+      if (data.booking.bookingNumber) setBookingNumber(data.booking.bookingNumber);
+      if (data.booking.guestPhone) setGuestPhone(data.booking.guestPhone);
       setBooking(data.booking);
       setRefundPreview(data.refundPreview);
       setPolicy(data.policy);
@@ -96,8 +103,8 @@ export default function ManageBookingPage() {
     if (!booking) return;
     const confirmText =
       refundPreview && refundPreview.refundAmount > 0
-        ? `Cancel this booking? ₹${refundPreview.refundAmount} will be refunded.`
-        : "Cancel this booking? No refund is due as per the policy for these dates.";
+        ? `Cancel the entire reservation? ₹${refundPreview.refundAmount} will be refunded.`
+        : "Cancel the entire reservation? No refund is due as per the policy for these dates.";
     if (!window.confirm(confirmText)) return;
 
     setCancelling(true);
@@ -105,17 +112,19 @@ export default function ManageBookingPage() {
       const res = await fetch("/api/bookings/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingNumber, guestPhone }),
+        body: JSON.stringify({ bookingNumber: booking.bookingNumber, guestPhone: booking.guestPhone }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error ?? "Could not cancel booking");
         return;
       }
-      setResult({ refundAmount: data.refundAmount, refundedAutomatically: data.refundedAutomatically });
-      setBooking({ ...booking, paymentStatus: "CANCELLED" });
+      setResult({ refundAmount: data.refundAmount, refundedAutomatically: data.refundedAutomatically, refundStatus: data.refundStatus });
+      setBooking({ ...booking, paymentStatus: "CANCELLED", refundAmount: data.refundAmount, refundStatus: data.refundStatus });
       setCanCancel(false);
       toast.success("Booking cancelled");
+    } catch {
+      toast.error("Could not confirm cancellation. Find your booking again to check its status.");
     } finally {
       setCancelling(false);
     }
@@ -147,8 +156,7 @@ export default function ManageBookingPage() {
     <main className="mx-auto max-w-lg px-4 pb-20 pt-28">
       <h1 className="font-serif text-3xl">Manage your booking</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Enter either your booking ID (from your confirmation WhatsApp/email) or the phone number you booked with —
-        you don&apos;t need both.
+        Find your reservation using the booking ID from your confirmation or your phone number. Enter both to cancel or leave a review.
       </p>
 
       <form className="mt-6 space-y-4 rounded-2xl border bg-card p-5" onSubmit={lookup}>
@@ -159,7 +167,7 @@ export default function ManageBookingPage() {
             className="mt-1"
             placeholder="SPH-20260919-AB12"
             value={bookingNumber}
-            onChange={(event) => setBookingNumber(event.target.value)}
+            onChange={(event) => { setBookingNumber(event.target.value); setIdentityConfirmed(false); setCanCancel(false); setCanReview(false); }}
           />
         </div>
         <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
@@ -172,7 +180,7 @@ export default function ManageBookingPage() {
             className="mt-1"
             placeholder="98xxxxxxxx"
             value={guestPhone}
-            onChange={(event) => setGuestPhone(event.target.value)}
+            onChange={(event) => { setGuestPhone(event.target.value); setIdentityConfirmed(false); setCanCancel(false); setCanReview(false); }}
           />
         </div>
         <Button type="submit" className="w-full" disabled={loading}>
@@ -184,8 +192,8 @@ export default function ManageBookingPage() {
       {booking && (
         <div className="mt-6 space-y-3 rounded-2xl border bg-muted/40 p-5 text-sm">
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Room</span>
-            <span className="font-medium">{booking.roomName}</span>
+            <span className="text-muted-foreground">Rooms</span>
+            <div className="text-right font-medium">{booking.rooms?.length ? booking.rooms.map(room => <p key={room.name}>{room.name} &middot; {room.guests} guests</p>) : booking.roomName}</div>
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">Dates</span>
@@ -199,15 +207,17 @@ export default function ManageBookingPage() {
           </div>
           <div className="flex justify-between border-t pt-2">
             <span className="text-muted-foreground">Amount paid</span>
-            <span className="font-medium">{formatInr(booking.depositAmount || booking.totalAmount)}</span>
+            <span className="font-medium">{formatInr(booking.depositAmount)}</span>
           </div>
 
+          {!identityConfirmed && booking.paymentStatus !== "CANCELLED" && <p className="rounded-xl bg-muted px-3 py-2">To manage this reservation, enter the booking ID and phone number together above and select Find my booking.</p>}
+          {booking.paymentStatus === "PAID" && booking.balanceDue > 0 && <div className="flex justify-between"><span>Balance at check-in</span><strong>{formatInr(booking.balanceDue)}</strong></div>}
           {booking.paymentStatus === "CANCELLED" ? (
             <p className="rounded-xl bg-secondary/40 px-3 py-2 text-secondary-foreground">
               This booking is cancelled.
               {typeof booking.refundAmount === "number" && booking.refundAmount > 0
-                ? ` Refund due: ${formatInr(booking.refundAmount)}.`
-                : ""}
+                ? ` Refund ${booking.refundStatus === "PROCESSED" ? "processed" : booking.refundStatus === "INITIATED" ? "initiated" : "pending"}: ${formatInr(booking.refundAmount)}.`
+                : booking.refundStatus === "MANUAL" ? " Please contact the owner about your refund." : ""}
             </p>
           ) : (
             <>
@@ -237,7 +247,7 @@ export default function ManageBookingPage() {
                   disabled={cancelling}
                 >
                   {cancelling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Cancel this booking
+                  Cancel reservation
                 </Button>
               )}
             </>
@@ -247,8 +257,8 @@ export default function ManageBookingPage() {
             <p className="rounded-xl bg-secondary/40 px-3 py-2 text-secondary-foreground">
               Cancelled.{" "}
               {result.refundAmount > 0
-                ? result.refundedAutomatically
-                  ? `₹${result.refundAmount} refund initiated to your original payment method (5-7 working days).`
+                ? result.refundStatus === "PROCESSED" ? `${formatInr(result.refundAmount)} refund processed to your original payment method.` : result.refundedAutomatically
+                  ? `₹${result.refundAmount} refund initiated to your original payment method (processing time depends on your payment provider).`
                   : `₹${result.refundAmount} is due back — the owner will refund you manually and confirm on WhatsApp.`
                 : "No refund is due as per the cancellation policy."}
             </p>

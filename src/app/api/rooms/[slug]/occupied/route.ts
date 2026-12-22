@@ -1,8 +1,10 @@
+import { refreshStaleCalendars } from "@/lib/ical";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getOccupiedDates } from "@/lib/availability";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function GET(
@@ -19,6 +21,7 @@ export async function GET(
       return NextResponse.json({ dates: [] });
     }
 
+    await refreshStaleCalendars(room.id);
     const dates = await getOccupiedDates(room.id);
     return NextResponse.json({ dates });
   } catch (error) {

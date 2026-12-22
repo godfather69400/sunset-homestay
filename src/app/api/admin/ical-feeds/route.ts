@@ -17,6 +17,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  const importUrl = new URL(parsed.data.importUrl);
+  if (!["http:", "https:"].includes(importUrl.protocol) || importUrl.pathname.startsWith("/api/ical/")) {
+    return NextResponse.json({ error: "Paste the OTA?s external calendar export URL." }, { status: 400 });
+  }
   const feed = await prisma.icalFeed.upsert({
     where: {
       roomId_otaName: {
@@ -33,10 +37,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, feed, sync });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not pull this calendar";
-    const failed = await prisma.icalFeed.update({
-      where: { id: feed.id },
-      data: { lastError: message, lastSyncedAt: new Date() },
+    await prisma.icalFeed.updateMany({
+      where: { id: feed.id, updatedAt: feed.updatedAt },
+      data: { lastError: message },
     });
-    return NextResponse.json({ ok: true, feed: failed, syncError: message });
+    return NextResponse.json({ ok: true, feed, syncError: message });
   }
 }

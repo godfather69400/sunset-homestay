@@ -1,10 +1,13 @@
+import { refreshStaleCalendars } from "@/lib/ical";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isRoomAvailable, parseStayDates } from "@/lib/availability";
+import { expireStalePendingBookings, parseStayDates } from "@/lib/availability";
+import { roomCombinations } from "@/lib/room-allocation";
 import { quoteStay } from "@/lib/pricing";
 import { availabilityQuerySchema } from "@/lib/validations";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
@@ -25,7 +28,6 @@ export async function GET(request: Request) {
     const rooms = await prisma.room.findMany({
       where: {
         isActive: true,
-        maxGuests: { gte: parsed.data.guests },
         id: parsed.data.roomId,
       },
       include: {
@@ -33,27 +35,33 @@ export async function GET(request: Request) {
           where: { date: { gte: checkIn, lt: checkOut } },
         },
       },
-      orderBy: { basePrice: "desc" },
+      orderBy: { sortOrder: "asc" },
     });
 
-    const results = await Promise.all(
-      rooms.map(async (room) => {
-        const { available, conflict } = await isRoomAvailable(room.id, checkIn, checkOut);
+    await refreshStaleCalendars(parsed.data.roomId);
+    await expireStalePendingBookings();
+    const occupied = await prisma.booking.findMany({
+      where: { roomId: { in: rooms.map(room => room.id) }, paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: checkOut }, checkOut: { gt: checkIn } },
+      select: { roomId: true },
+    });
+    const unavailable = new Set(occupied.map(booking => booking.roomId));
+    const results = rooms.map(room => {
+        const available = !unavailable.has(room.id);
         const quote = quoteStay(room.basePrice, checkIn, checkOut, room.priceOverrides);
         return {
           roomId: room.id,
           slug: room.slug,
           name: room.name,
           available,
-          conflictSource: conflict?.source ?? null,
+          maxGuests: room.maxGuests,
+          fitsGroup: room.maxGuests >= parsed.data.guests,
           nights: quote.nights,
           totalAmount: quote.totalAmount,
           breakdown: quote.breakdown,
         };
-      }),
-    );
+      });
 
-    return NextResponse.json({ checkIn: parsed.data.checkIn, checkOut: parsed.data.checkOut, results });
+    return NextResponse.json({ checkIn: parsed.data.checkIn, checkOut: parsed.data.checkOut, results, combinations: roomCombinations(results, parsed.data.guests), availableCapacity: results.filter(room => room.available).reduce((sum, room) => sum + room.maxGuests, 0) });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Availability check failed" },

@@ -23,15 +23,13 @@ export function Header() {
         >
           {PROPERTY.shortName}
         </Link>
-        <nav className={cn("flex items-center gap-4 text-sm", onHero ? "text-white/90" : "text-foreground")}>
+        <nav className={cn("flex items-center gap-2 text-xs sm:gap-4 sm:text-sm", onHero ? "text-white/90" : "text-foreground")}>
           <Link href="/#rooms">Rooms</Link>
-          <Link href="/#property" className="hidden sm:inline">
-            Details
-          </Link>
+          <Link href="/#stay" className="hidden sm:inline">Services</Link>
           <Link href="/#reviews" className="hidden sm:inline">
             Reviews
           </Link>
-          <Link href="/manage-booking" className="hidden sm:inline">
+          <Link href="/manage-booking">
             Manage booking
           </Link>
           <Link

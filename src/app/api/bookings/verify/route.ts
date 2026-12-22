@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { sendBookingConfirmation } from "@/lib/whatsapp";
+import { confirmReservation } from "@/lib/confirm-reservation";
 import { notifyFailure } from "@/lib/alerts";
 import { createHmac, timingSafeEqual } from "crypto";
 import { z } from "zod";
@@ -37,44 +36,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid payment signature" }, { status: 400 });
     }
 
-    const booking = await prisma.booking.findFirst({
-      where: { razorpayOrderId: razorpay_order_id },
-      include: { room: true },
-    });
-
-    if (!booking) {
-      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
-    }
-
-    const updated = await prisma.booking.update({
-      where: { id: booking.id },
-      data: {
-        paymentStatus: "PAID",
-        razorpayPaymentId: razorpay_payment_id,
-      },
-      include: { room: true },
-    });
-
-    if (booking.paymentStatus !== "PAID") {
-      const whatsapp = await sendBookingConfirmation({
-        guestName: updated.guestName,
-        guestPhone: updated.guestPhone,
-        bookingNumber: updated.bookingNumber,
-        checkIn: updated.checkIn,
-        checkOut: updated.checkOut,
-        roomName: updated.room.name,
-        totalAmount: updated.totalAmount,
-        depositAmount: updated.depositAmount,
-        balanceDue: updated.balanceDue,
-      });
-      await prisma.booking.update({
-        where: { id: updated.id },
-        data: {
-          whatsappSentAt: whatsapp.sent ? new Date() : null,
-          whatsappError: whatsapp.error ?? null,
-        },
-      });
-    }
+    const updated = await confirmReservation(razorpay_order_id, razorpay_payment_id);
+    if (!updated) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    if (updated.paymentStatus === "CANCELLED") return NextResponse.json({ error: "Reservation is no longer available. Check your refund status under Manage booking." }, { status: 409 });
 
     return NextResponse.json({
       ok: true,

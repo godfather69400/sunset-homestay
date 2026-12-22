@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { bookingLookupSchema } from "@/lib/validations";
 import { getCancellationPolicy } from "@/lib/settings";
 import { computeCancellationRefund } from "@/lib/pricing";
+import { reservationRooms, summarizeReservation } from "@/lib/reservation";
 import { normalizePhone, toDateKey, todayKeyIst } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -48,10 +49,12 @@ export async function POST(request: Request) {
     );
   }
 
+  booking = summarizeReservation(await reservationRooms(booking));
+  const identityConfirmed = Boolean(bookingNumber && phone);
   const policy = await getCancellationPolicy();
-  const amountPaid = booking.depositAmount || booking.totalAmount;
+  const amountPaid = booking.depositAmount;
   const refundPreview =
-    booking.paymentStatus === "PAID"
+    booking.paymentStatus === "PAID" && toDateKey(booking.checkIn) > todayKeyIst()
       ? computeCancellationRefund(amountPaid, booking.checkIn, policy)
       : null;
 
@@ -69,25 +72,27 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     booking: {
-      bookingNumber: booking.bookingNumber,
-      guestPhone: normalizePhone(booking.guestPhone),
-      roomName: booking.room.name,
+      bookingNumber: identityConfirmed ? booking.bookingNumber : bookingNumber ?? "",
+      guestPhone: identityConfirmed ? normalizePhone(booking.guestPhone) : phone ?? "",
+      roomName: booking.roomName,
+      rooms: booking.rooms,
+      refundStatus: booking.refundStatus,
       checkIn: toDateKey(booking.checkIn),
       checkOut: toDateKey(booking.checkOut),
       guestCount: booking.guestCount,
       totalAmount: booking.totalAmount,
-      depositAmount: booking.depositAmount,
+      depositAmount: booking.paymentStatus === "PENDING" || booking.paymentStatus === "FAILED" ? 0 : booking.depositAmount,
       balanceDue: booking.balanceDue,
       paymentStatus: booking.paymentStatus,
       cancelledAt: booking.cancelledAt,
       refundAmount: booking.refundAmount,
     },
+    identityConfirmed,
     policy,
     refundPreview,
     canCancel:
-      (booking.paymentStatus === "PAID" || booking.paymentStatus === "PENDING") &&
-      toDateKey(booking.checkIn) > todayKeyIst(),
-    canReview: stayCompleted && !existingReview,
+      identityConfirmed && (booking.paymentStatus === "PENDING" || (booking.paymentStatus === "PAID" && toDateKey(booking.checkIn) > todayKeyIst())),
+    canReview: identityConfirmed && stayCompleted && !existingReview,
     existingReview,
   });
 }
