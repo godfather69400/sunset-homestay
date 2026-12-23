@@ -19,6 +19,7 @@ export function findRoomConflict(tx: Prisma.TransactionClient, roomId: string, c
   return tx.booking.findFirst({
     where: {
       roomId,
+      blocksInventory: true,
       id: ignoreId ? { not: ignoreId } : undefined,
       checkIn: { lt: checkOut },
       checkOut: { gt: checkIn },

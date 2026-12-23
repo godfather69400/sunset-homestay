@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { formatDayLabel, formatInr } from "@/lib/utils";
 import { PROPERTY } from "@/lib/constants";
@@ -64,6 +65,7 @@ type BookingRow = {
   refundAmount?: number | null;
   createdAt: string;
   invoiceIssuedAt?: string | null;
+  blocksInventory: boolean;
   roomName: string;
 };
 
@@ -81,8 +83,8 @@ function copy(value: string) {
   toast.success("Copied");
 }
 
-export function AdminDashboard() {
-  const [tab, setTab] = useState<Tab>("inventory");
+export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [month, setMonth] = useState(() => format(new Date(), "yyyy-MM"));
   const [days, setDays] = useState<string[]>([]);
   const [rooms, setRooms] = useState<RoomRow[]>([]);
@@ -99,7 +101,8 @@ export function AdminDashboard() {
         fetch(`/api/admin/bookings?q=${encodeURIComponent(query)}`),
       ]);
       const cal = await calRes.json().catch(() => ({}));
-      const book = bookRes.ok ? await bookRes.json() : { bookings: [] };
+      const book = await bookRes.json().catch(() => ({}));
+      if (!bookRes.ok) toast.error(book.error || "Could not load bookings and invoices.");
       if (!calRes.ok) {
         toast.error(cal.error ?? "Could not load calendar. Tables may not exist yet.");
         return;
@@ -238,6 +241,7 @@ export function AdminDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => { setTab("bookings"); setTimeout(() => document.getElementById("generate-invoice")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>Generate walk-in invoice</Button>
           <Input type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="w-44" />
           <Button variant="outline" onClick={() => load(month)} disabled={loading}>
             Refresh
@@ -291,7 +295,7 @@ export function AdminDashboard() {
       {tab === "inventory" && (
         <section className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Tap an empty cell to block a walk-in/maintenance night. Tap a booked or OTA cell to see who/what it is and
+            Use Generate walk-in invoice above to bill a guest and reserve a room. Tap an empty cell for a calendar-only hold. Tap a booked or OTA cell to see who/what it is and
             cancel it if needed. Shift-tap any cell to set that night’s rate.
           </p>
           <div className="overflow-x-auto rounded-2xl border bg-card">
@@ -674,12 +678,74 @@ function RatesPanel({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Promi
   );
 }
 
+type InvoiceCalendarChoice = {
+  id: string;
+  guestName: string;
+  roomName: string;
+  checkIn: string;
+  checkOut: string;
+};
+
+function InvoiceCalendarDialog({ invoice, onClose, onBlocked }: {
+  invoice: InvoiceCalendarChoice | null;
+  onClose: () => void;
+  onBlocked: () => Promise<void>;
+}) {
+  const [blocking, setBlocking] = useState(false);
+  const [replaceManualBlocks, setReplaceManualBlocks] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { setError(""); setReplaceManualBlocks(false); }, [invoice?.id]);
+  async function block() {
+    if (!invoice || blocking) return;
+    setBlocking(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/bookings", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: invoice.id, blockInvoiceCalendar: true, replaceManualBlocks }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || "Could not block dates. Invoice is saved."); return; }
+      toast.success("Room reserved and calendar blocked");
+      onClose();
+      await onBlocked();
+    } catch {
+      setError("Could not confirm the calendar update. The invoice is saved. Refresh before retrying.");
+    } finally {
+      setBlocking(false);
+    }
+  }
+  return (
+    <Dialog open={Boolean(invoice)} onOpenChange={open => { if (!open && !blocking) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Block calendar for this invoice?</DialogTitle>
+          <DialogDescription>The invoice has been saved. Reserve the room for the guest, or keep it as an invoice only.</DialogDescription>
+        </DialogHeader>
+        {invoice && <div className="rounded-xl bg-muted p-3 text-sm">
+          <p className="font-semibold">{invoice.guestName} &middot; {invoice.roomName}</p>
+          <p>{invoice.checkIn} to {invoice.checkOut} (checkout day is free)</p>
+        </div>}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replaceManualBlocks} onChange={event => setReplaceManualBlocks(event.target.checked)} /> Replace fully contained manual calendar holds</label>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={block} disabled={blocking}>{blocking ? "Blocking..." : "Yes, block calendar"}</Button>
+          <Button variant="outline" disabled={blocking} onClick={onClose}>Invoice only</Button>
+          {invoice && <Button variant="ghost" asChild><a href={`/admin/invoice/${invoice.id}`} target="_blank" rel="noopener noreferrer">View / print invoice</a></Button>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function InvoiceForm({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Promise<void> }) {
   const [saving, setSaving] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [choice, setChoice] = useState<InvoiceCalendarChoice | null>(null);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form));
     setSaving(true);
@@ -687,7 +753,7 @@ function InvoiceForm({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Prom
       const res = await fetch("/api/admin/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...values, existingReservation: values.existingReservation === "on", replaceManualBlocks: values.replaceManualBlocks === "on" }),
+        body: JSON.stringify({ ...values, existingReservation: values.existingReservation === "on" }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -695,8 +761,13 @@ function InvoiceForm({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Prom
         return;
       }
       setCreatedId(data.id);
+      if (!data.blocksInventory) setChoice({
+        id: data.id, guestName: String(values.guestName),
+        roomName: rooms.find(room => room.id === values.roomId)?.name ?? "Room",
+        checkIn: String(values.checkIn), checkOut: String(values.checkOut),
+      });
       form.reset();
-      toast.success("Invoice generated and reservation confirmed");
+      toast.success(data.blocksInventory ? "Invoice generated for the existing reservation" : "Invoice generated");
       await onSaved();
     } catch {
       toast.error("Could not create invoice");
@@ -706,28 +777,30 @@ function InvoiceForm({ rooms, onSaved }: { rooms: RoomRow[]; onSaved: () => Prom
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-2xl border bg-card p-5">
-      <h2 className="font-serif text-2xl">Generate invoice</h2>
-      <p className="text-sm text-muted-foreground">Enter any stay dates, including past stays. The invoice is dated today and the room is reserved for the selected nights.</p>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="space-y-1 text-sm">Guest name<Input name="guestName" required minLength={2} maxLength={80} /></label>
-        <label className="space-y-1 text-sm">Phone (optional)<Input name="guestPhone" type="tel" maxLength={20} /></label>
-        <label className="space-y-1 text-sm">Email (optional)<Input name="guestEmail" type="email" /></label>
-        <label className="space-y-1 text-sm">Room<select name="roomId" required className="h-10 w-full rounded-md border bg-background px-3"><option value="">Select room</option>{rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select></label>
-        <label className="space-y-1 text-sm">Check-in<Input name="checkIn" required type="date" /></label>
-        <label className="space-y-1 text-sm">Check-out<Input name="checkOut" required type="date" /></label>
-        <label className="space-y-1 text-sm">Guests<Input name="guestCount" required type="number" min={1} max={8} defaultValue={1} /></label>
-        <label className="space-y-1 text-sm">Total (INR)<Input name="totalAmount" required type="number" min={0} max={2000000} /></label>
-        <label className="space-y-1 text-sm">Amount received (INR)<Input name="depositAmount" required type="number" min={0} defaultValue={0} /></label>
-        <label className="space-y-1 text-sm sm:col-span-2">Notes (optional)<Input name="notes" maxLength={400} /></label>
-      </div>
-      <label className="flex items-center gap-2 text-sm"><input name="existingReservation" type="checkbox" /> Invoice an existing confirmed reservation with exactly these room and stay dates</label>
-      <label className="flex items-center gap-2 text-sm"><input name="replaceManualBlocks" type="checkbox" /> Replace existing manual holds within these dates with this booking</label>
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={saving || !rooms.length}>{saving ? "Generating..." : "Generate invoice & reserve"}</Button>
-        {createdId && <Button asChild variant="outline"><a href={`/admin/invoice/${createdId}`} target="_blank" rel="noopener noreferrer">View / print generated invoice</a></Button>}
-      </div>
-    </form>
+    <>
+      <form id="generate-invoice" onSubmit={submit} className="scroll-mt-24 space-y-4 rounded-2xl border bg-card p-5">
+        <h2 className="font-serif text-2xl">Generate walk-in / offline invoice</h2>
+        <p className="text-sm text-muted-foreground">Enter the guest, room, stay dates and amount received. Past dates are allowed; the invoice is issued today. After saving, choose whether to block the calendar.</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="space-y-1 text-sm">Guest name<Input name="guestName" required minLength={2} maxLength={80} /></label>
+          <label className="space-y-1 text-sm">Phone (optional)<Input name="guestPhone" type="tel" maxLength={20} /></label>
+          <label className="space-y-1 text-sm">Email (optional)<Input name="guestEmail" type="email" /></label>
+          <label className="space-y-1 text-sm">Room<select name="roomId" required className="h-10 w-full rounded-md border bg-background px-3"><option value="">Select room</option>{rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select></label>
+          <label className="space-y-1 text-sm">Check-in<Input name="checkIn" required type="date" /></label>
+          <label className="space-y-1 text-sm">Check-out<Input name="checkOut" required type="date" /></label>
+          <label className="space-y-1 text-sm">Guests<Input name="guestCount" required type="number" min={1} max={8} defaultValue={1} /></label>
+          <label className="space-y-1 text-sm">Total (INR)<Input name="totalAmount" required type="number" min={0} max={2000000} /></label>
+          <label className="space-y-1 text-sm">Amount received (INR)<Input name="depositAmount" required type="number" min={0} defaultValue={0} /></label>
+          <label className="space-y-1 text-sm sm:col-span-2">Notes (optional)<Input name="notes" maxLength={400} /></label>
+        </div>
+        <label className="flex items-center gap-2 text-sm"><input name="existingReservation" type="checkbox" /> Invoice an existing confirmed reservation with exactly these room and stay dates</label>
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={saving || !rooms.length}>{saving ? "Generating..." : "Generate invoice"}</Button>
+          {createdId && <Button asChild variant="outline"><a href={`/admin/invoice/${createdId}`} target="_blank" rel="noopener noreferrer">View / print generated invoice</a></Button>}
+        </div>
+      </form>
+      <InvoiceCalendarDialog invoice={choice} onClose={() => setChoice(null)} onBlocked={onSaved} />
+    </>
   );
 }
 
@@ -740,6 +813,8 @@ function BookingsPanel({
   rooms: RoomRow[];
   onSaved: () => Promise<void>;
 }) {
+  const [calendarChoice, setCalendarChoice] = useState<InvoiceCalendarChoice | null>(null);
+
   async function updateStatus(id: string, paymentStatus: BookingRow["paymentStatus"]) {
     const res = await fetch("/api/admin/bookings", {
       method: "PATCH",
@@ -834,6 +909,7 @@ function BookingsPanel({
   return (
     <section className="space-y-5">
       <InvoiceForm rooms={rooms} onSaved={onSaved} />
+      <InvoiceCalendarDialog invoice={calendarChoice} onClose={() => setCalendarChoice(null)} onBlocked={onSaved} />
       <p className="text-sm text-muted-foreground">
         Direct bookings and owner-issued invoices show up below. Other OTA bookings
         imported from Airbnb/MMT/Booking.com appear as blocks on the Calendar tab — tap a booked cell there to see
@@ -898,7 +974,7 @@ function BookingsPanel({
                     }
                   >
                     {!booking.invoiceIssuedAt && <option value="PENDING">PENDING</option>}
-                    <option value="PAID">{booking.invoiceIssuedAt ? "CONFIRMED" : "PAID"}</option>
+                    <option value="PAID">{booking.invoiceIssuedAt ? booking.blocksInventory ? "CONFIRMED" : "INVOICE ONLY" : "PAID"}</option>
                     <option value="FAILED">FAILED</option>
                     <option value="CANCELLED">CANCELLED</option>
                   </select>
@@ -939,6 +1015,7 @@ function BookingsPanel({
                         <a href={`/admin/invoice/${booking.id}`} target="_blank" rel="noopener noreferrer">View / print invoice</a>
                       </Button>
                     )}
+                    {booking.invoiceIssuedAt && !booking.blocksInventory && booking.paymentStatus === "PAID" && <Button size="sm" onClick={() => setCalendarChoice({ id: booking.id, guestName: booking.guestName, roomName: booking.roomName, checkIn: booking.checkIn, checkOut: booking.checkOut })}>Block calendar</Button>}
                     {!booking.invoiceIssuedAt && booking.paymentStatus === "PAID" && <Button size="sm" variant="outline" onClick={() => issueInvoice(booking)}>Issue invoice</Button>}
                     {booking.invoiceIssuedAt && !booking.groupRef && !booking.razorpayPaymentId && booking.paymentStatus !== "CANCELLED" && <Button size="sm" variant="outline" onClick={() => recordPayment(booking)}>Record payment</Button>}
                     {booking.paymentStatus === "CANCELLED" && booking.refundStatus === "MANUAL" && <Button size="sm" variant="outline" onClick={() => recordManualRefund(booking)}>Record completed refund</Button>}
@@ -948,6 +1025,7 @@ function BookingsPanel({
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={!booking.blocksInventory || booking.paymentStatus !== "PAID"}
                       onClick={async () => {
                         const res = await fetch("/api/admin/notify-whatsapp", {
                           method: "POST",
@@ -974,7 +1052,7 @@ function BookingsPanel({
                     </Button>
                     {booking.paymentStatus !== "CANCELLED" && (
                       <Button size="sm" variant="destructive" onClick={() => cancelBooking(booking)}>
-                        Cancel & unblock
+                        {booking.blocksInventory ? "Cancel & unblock" : "Void invoice"}
                       </Button>
                     )}
                   </div>

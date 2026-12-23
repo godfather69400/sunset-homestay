@@ -28,6 +28,7 @@ export async function getBlockingBookings(roomId: string, from: Date, to: Date) 
   return prisma.booking.findMany({
     where: {
       roomId,
+      blocksInventory: true,
       paymentStatus: { in: BLOCKING_STATUSES },
       checkIn: { lt: to },
       checkOut: { gt: from },
@@ -63,6 +64,7 @@ export async function isRoomAvailable(
   const conflict = await prisma.booking.findFirst({
     where: {
       roomId,
+      blocksInventory: true,
       paymentStatus: { in: BLOCKING_STATUSES },
       id: ignoreBookingId ? { not: ignoreBookingId } : undefined,
       checkIn: { lt: checkOut },

@@ -70,6 +70,8 @@ export const priceRangeSchema = z.object({
 export const bookingUpdateSchema = z.object({
   id: z.string().min(1),
   issueInvoice: z.boolean().optional(),
+  blockInvoiceCalendar: z.boolean().optional(),
+  replaceManualBlocks: z.boolean().optional(),
   manualRefundAmount: z.coerce.number().int().min(0).max(2000000).optional(),
   paymentStatus: z.enum(["PENDING", "PAID", "FAILED", "CANCELLED"]).optional(),
   notes: z.string().max(400).optional(),

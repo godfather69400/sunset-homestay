@@ -32,7 +32,8 @@ export default async function InvoicePage({ params }: { params: { id: string } }
           <tr><th className="border-t py-3">Balance due</th><td className="border-t text-right font-semibold">{formatInr(booking.balanceDue)}</td></tr>
         </tfoot>
       </table>
-      {booking.paymentStatus === "CANCELLED" && <p className="font-semibold text-red-700">Reservation cancelled</p>}
+      {!booking.blocksInventory && booking.paymentStatus !== "CANCELLED" && <p className="text-sm text-muted-foreground">Invoice only. Room reservation pending.</p>}
+      {booking.paymentStatus === "CANCELLED" && <p className="font-semibold text-red-700">{booking.blocksInventory ? "Reservation cancelled" : "Invoice voided"}</p>}
       <p className="border-t pt-4 text-sm">Thank you for staying at {PROPERTY.name}.</p>
     </main>
   );

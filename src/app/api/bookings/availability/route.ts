@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     await refreshStaleCalendars(parsed.data.roomId);
     await expireStalePendingBookings();
     const occupied = await prisma.booking.findMany({
-      where: { roomId: { in: rooms.map(room => room.id) }, paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: checkOut }, checkOut: { gt: checkIn } },
+      where: { roomId: { in: rooms.map(room => room.id) }, blocksInventory: true, paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: checkOut }, checkOut: { gt: checkIn } },
       select: { roomId: true },
     });
     const unavailable = new Set(occupied.map(booking => booking.roomId));

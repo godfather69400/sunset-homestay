@@ -29,6 +29,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   const bookings = await prisma.booking.findMany({
     where: {
       roomId: room.id,
+      blocksInventory: true,
       paymentStatus: "PAID",
       ...(ownSource ? { source: { not: ownSource } } : {}),
       checkOut: { gt: new Date() },

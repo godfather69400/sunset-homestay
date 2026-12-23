@@ -30,6 +30,7 @@ export async function GET(request: Request) {
       include: {
         bookings: {
           where: {
+            blocksInventory: true,
             paymentStatus: { in: ["PAID", "PENDING"] },
             checkIn: { lt: end },
             checkOut: { gt: start },

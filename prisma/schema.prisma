@@ -79,6 +79,7 @@ model Booking {
   razorpayPaymentId  String?        @unique
   icalUid            String?
   invoiceIssuedAt    DateTime?
+  blocksInventory    Boolean        @default(true)
   notes              String?
   whatsappSentAt     DateTime?
   whatsappError      String?

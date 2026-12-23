@@ -73,6 +73,7 @@ export async function GET(request: Request) {
           refundAmount: booking.refundAmount,
           createdAt: booking.createdAt,
           invoiceIssuedAt: booking.invoiceIssuedAt,
+          blocksInventory: booking.blocksInventory,
           roomName: booking.room.name,
           roomSlug: booking.room.slug,
         })),
@@ -97,6 +98,29 @@ export async function PATCH(request: Request) {
   const existing = await prisma.booking.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
   const members = await prisma.booking.findMany({ where: reservationWhere(existing) });
+  if (data.blockInvoiceCalendar) {
+    try {
+      await refreshStaleCalendars(existing.roomId);
+      const reserved = await withRoomLock(existing.roomId, async tx => {
+        const current = await tx.booking.findUniqueOrThrow({ where: { id } });
+        if (!current.invoiceIssuedAt || current.source !== "MANUAL" || current.paymentStatus !== "PAID") throw new InvoiceConflict("Only an active manual invoice can reserve dates.");
+        if (current.blocksInventory) return current;
+        const room = await tx.room.findUnique({ where: { id: current.roomId } });
+        if (!room?.isActive || current.guestCount > room.maxGuests) throw new InvoiceConflict("Room unavailable or guest capacity exceeded.");
+        if (data.replaceManualBlocks) await tx.booking.updateMany({ where: {
+          roomId: current.roomId, source: "MANUAL", paymentStatus: "PAID", blocksInventory: true, totalAmount: 0, invoiceIssuedAt: null,
+          checkIn: { gte: current.checkIn }, checkOut: { lte: current.checkOut },
+        }, data: { paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "ADMIN" } });
+        const conflict = await findRoomConflict(tx, current.roomId, current.checkIn, current.checkOut, current.id);
+        if (conflict) throw new InvoiceConflict(`Dates overlap booking ${conflict.bookingNumber}. Invoice is saved; the calendar has not been blocked.`);
+        return tx.booking.update({ where: { id }, data: { blocksInventory: true } });
+      });
+      return NextResponse.json({ ok: true, booking: reserved });
+    } catch (error) {
+      if (error instanceof InvoiceConflict) return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json({ error: "Could not block the calendar. The invoice remains saved." }, { status: 500 });
+    }
+  }
   const booking = await withRoomLocks(members.map(member => member.roomId), async (tx) => {
     const current = await tx.booking.findUniqueOrThrow({ where: { id } });
     if (current.invoiceIssuedAt && data.paymentStatus === "PENDING") return null;
@@ -113,7 +137,7 @@ export async function PATCH(request: Request) {
     const total = data.totalAmount ?? current.totalAmount;
     const paid = data.depositAmount ?? current.depositAmount;
     if (paid > total) return null;
-    if (data.paymentStatus === "PAID" || data.paymentStatus === "PENDING") {
+    if (current.blocksInventory && (data.paymentStatus === "PAID" || data.paymentStatus === "PENDING")) {
       if (current.source === "DIRECT" && current.paymentStatus === "CANCELLED" && members.some(member => member.refundStatus && member.refundStatus !== "NONE")) return null;
       for (const member of members) {
         const conflict = await findRoomConflict(tx, member.roomId, member.checkIn, member.checkOut, member.id);
@@ -162,7 +186,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Check-out must follow a valid check-in date." }, { status: 400 });
   }
   try {
-    await refreshStaleCalendars(data.roomId);
+    if (data.existingReservation) await refreshStaleCalendars(data.roomId);
     return await withRoomLock(data.roomId, async (tx) => {
       const room = await tx.room.findUnique({ where: { id: data.roomId } });
       if (!room || !room.isActive) return NextResponse.json({ error: "Room unavailable" }, { status: 404 });
@@ -176,7 +200,7 @@ export async function POST(request: Request) {
       if (data.existingReservation) {
         const matches = await tx.booking.findMany({ where: {
           roomId: room.id, checkIn, checkOut, OR: [{ source: { not: "MANUAL" } }, { source: "MANUAL", totalAmount: { gt: 0 } }],
-          paymentStatus: "PAID", invoiceIssuedAt: null,
+          paymentStatus: "PAID", blocksInventory: true, invoiceIssuedAt: null,
         } });
         if (matches.length !== 1) return NextResponse.json({ error: "Expected exactly one confirmed reservation with these stay dates and no invoice." }, { status: 409 });
         if (matches[0].groupRef) return NextResponse.json({ error: "Issue an invoice from the existing group booking row." }, { status: 409 });
@@ -186,22 +210,13 @@ export async function POST(request: Request) {
         const booking = await tx.booking.update({ where: { id: matches[0].id }, data: {
           ...invoiceData, notes: [matches[0].notes, data.notes].filter(Boolean).join(" | "),
         } });
-        return NextResponse.json({ id: booking.id }, { status: 201 });
+        return NextResponse.json({ id: booking.id, blocksInventory: booking.blocksInventory }, { status: 201 });
       }
-      if (data.replaceManualBlocks) {
-        // Only replace maintenance/walk-in holds fully contained in this new stay.
-        await tx.booking.updateMany({ where: {
-          roomId: room.id, source: "MANUAL", paymentStatus: "PAID", totalAmount: 0, invoiceIssuedAt: null,
-          checkIn: { gte: checkIn }, checkOut: { lte: checkOut },
-        }, data: { paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "ADMIN" } });
-      }
-      const conflict = await findRoomConflict(tx, room.id, checkIn, checkOut);
-      if (conflict) throw new InvoiceConflict(`Dates overlap booking ${conflict.bookingNumber}. Choose another room or attach the matching reservation.`);
       const booking = await tx.booking.create({ data: {
         ...invoiceData, roomId: room.id, bookingNumber: generateBookingNumber().replace("SPH", "INV"),
-        checkIn, checkOut, source: "MANUAL", paymentStatus: "PAID", notes: data.notes,
+        checkIn, checkOut, source: "MANUAL", paymentStatus: "PAID", blocksInventory: false, notes: data.notes,
       } });
-      return NextResponse.json({ id: booking.id }, { status: 201 });
+      return NextResponse.json({ id: booking.id, blocksInventory: booking.blocksInventory }, { status: 201 });
     });
   } catch (error) {
     if (error instanceof InvoiceConflict) return NextResponse.json({ error: error.message }, { status: 409 });

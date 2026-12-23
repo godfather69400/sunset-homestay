@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Booking not found" }, { status: 404 });
   }
 
-  if (booking.paymentStatus !== "PAID") return NextResponse.json({ error: "Only confirmed reservations can be notified." }, { status: 409 });
+  if (!booking.blocksInventory || booking.paymentStatus !== "PAID") return NextResponse.json({ error: "Only confirmed reservations can be notified." }, { status: 409 });
   const { whatsapp, email } = await notifyPaidBooking(summarizeReservation(await reservationRooms(booking)));
 
   if (!whatsapp.sent) {

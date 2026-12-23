@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { refreshStaleCalendars } from "@/lib/ical";
 import { expireStalePendingBookings } from "@/lib/availability";
@@ -16,7 +16,7 @@ export async function GET() {
     const rooms = await prisma.room.findMany({
       where: { isActive: true },
       select: { maxGuests: true, bookings: {
-        where: { paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: to }, checkOut: { gt: from } },
+        where: { blocksInventory: true, paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: to }, checkOut: { gt: from } },
         select: { checkIn: true, checkOut: true },
       } },
     });
