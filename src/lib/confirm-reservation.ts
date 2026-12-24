@@ -66,6 +66,7 @@ export async function confirmReservation(orderId?: string, paymentId?: string) {
             checkOut: row.checkOut,
             action: "BLOCKED",
             origin: "WEBSITE_BOOKING",
+            publishToOtas: true,
           });
         }
       }

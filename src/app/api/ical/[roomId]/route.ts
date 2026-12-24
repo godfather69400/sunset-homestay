@@ -53,7 +53,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       },
       orderBy: { checkIn: "asc" },
     });
-    const content = buildOutboundCalendar(room.name, room.id, bookings, channel).toString();
+    const content = buildOutboundCalendar(room.name, room.id, bookings).toString();
     await tx.icalSnapshot.upsert({
       where: { roomId_channel: { roomId: room.id, channel } },
       update: { content },

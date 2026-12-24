@@ -1147,9 +1147,10 @@ function OtaPanel({
         <h2 className="font-serif text-2xl">How two-way calendar sync works</h2>
         <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm text-muted-foreground">
           <li>
-            This website publishes a channel-specific calendar for each room. Direct bookings, owner blocks and reservations
-            imported from other OTAs are included; a platform&apos;s own imported reservations are excluded from its export.
-            Use the channel-specific links below. The activity log records feed changes but cannot confirm when an OTA imports them.
+            Each outgoing room calendar contains only confirmed guest bookings made on this website. OTA reservations imported
+            below block dates on this website but are not republished to other OTAs; owner blocks also stay local.
+            Cancelling a website booking removes its event from the outgoing feeds. An OTA may interpret removed events as available dates,
+            so reconcile urgent changes directly at the OTA.
           </li>
           <li>
             Each OTA also gives you an export .ics URL. Paste it below and tap <strong>Save import</strong> — that

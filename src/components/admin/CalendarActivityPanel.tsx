@@ -23,17 +23,18 @@ const CHANNEL_LABELS = {
 };
 
 const ORIGIN_LABELS: Record<CalendarOperation["origin"], string> = {
-  WEBSITE_BOOKING: "Website booking",
-  OWNER_BLOCK: "Owner calendar change",
-  OWNER_CANCELLATION: "Owner cancellation",
-  GUEST_CANCELLATION: "Guest cancellation",
-  OTA_SYNC: "Calendar sync",
-  OTA_CANCELLATION: "OTA cancellation",
+  WEBSITE_BOOKING: "Website booking confirmed",
+  OWNER_BLOCK: "Owner changed website calendar",
+  OWNER_CANCELLATION: "Owner cancelled reservation",
+  GUEST_CANCELLATION: "Guest cancelled website booking",
+  OTA_SYNC: "Reservation imported",
+  OTA_CANCELLATION: "Cancellation imported",
 };
 
-function operationLocation(operation: CalendarOperation) {
-  if (!operation.destination) return "This website";
-  return `${CHANNEL_LABELS[operation.destination]} calendar feed`;
+function operationChange(operation: CalendarOperation) {
+  const action = operation.action === "BLOCKED" ? "Block added" : "Block removed";
+  if (!operation.destination) return `${action} on this website`;
+  return `${action} in our ${CHANNEL_LABELS[operation.destination]} export feed`;
 }
 
 function operationOrigin(operation: CalendarOperation) {
@@ -87,10 +88,10 @@ export function CalendarActivityPanel() {
             <li key={operation.id} className="grid gap-1 py-3 text-sm sm:grid-cols-[1fr_auto] sm:items-center">
               <div>
                 <p className="font-medium">
-                  {operation.action === "BLOCKED" ? "Blocked" : "Unblocked"} · {operation.roomName} · {formatDisplayDate(`${operation.stayDate}T00:00:00+05:30`)}
+                  {operationChange(operation)} · {operation.roomName} · {formatDisplayDate(`${operation.stayDate}T00:00:00+05:30`)}
                 </p>
                 <p className="text-muted-foreground">
-                  {operationOrigin(operation)} · {operationLocation(operation)}
+                  Cause: {operationOrigin(operation)}
                 </p>
               </div>
               <time className="text-xs text-muted-foreground" dateTime={operation.occurredAt}>
@@ -105,7 +106,7 @@ export function CalendarActivityPanel() {
         </ol>
       )}
       <p className="text-xs text-muted-foreground">
-        External feed entries show what this website published; an OTA may take time to import them, and does not confirm receipt.
+        Export-feed entries show what this website published, not whether the OTA applied it. Changes made on an OTA first appear here after that OTA&apos;s feed syncs successfully.
       </p>
     </section>
   );

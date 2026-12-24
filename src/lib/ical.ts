@@ -93,7 +93,6 @@ export function buildOutboundCalendar(
   roomName: string,
   roomId: string,
   bookings: { id: string; bookingNumber: string; checkIn: Date; checkOut: Date; source: string; paymentStatus?: string; blocksInventory?: boolean }[],
-  channel: CalendarExportChannel = "ALL",
 ): ICalCalendar {
   const calendar = ical({
     name: `${PROPERTY.name} — ${roomName}`,
@@ -104,8 +103,7 @@ export function buildOutboundCalendar(
   });
 
   for (const booking of bookings) {
-    if (booking.paymentStatus !== "PAID" || booking.blocksInventory !== true) continue;
-    if (channel !== "ALL" && booking.source === otaToSource(channel)) continue;
+    if (booking.source !== "DIRECT" || booking.paymentStatus !== "PAID" || booking.blocksInventory !== true) continue;
     try {
       const { checkIn, checkOut } = normalizeStayWindow(booking.checkIn, booking.checkOut);
       calendar.createEvent({
@@ -155,7 +153,7 @@ export async function refreshOutboundSnapshots(tx: Prisma.TransactionClient, roo
   const channels: CalendarExportChannel[] = ["ALL", "MMT", "AIRBNB", "BOOKING_COM"];
   for (const room of rooms) {
     for (const channel of channels) {
-      const content = buildOutboundCalendar(room.name, room.id, room.bookings, channel).toString();
+      const content = buildOutboundCalendar(room.name, room.id, room.bookings).toString();
       await tx.icalSnapshot.upsert({
         where: { roomId_channel: { roomId: room.id, channel } },
         update: { content },

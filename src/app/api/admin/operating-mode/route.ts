@@ -138,7 +138,7 @@ export async function PATCH(request: Request) {
         const channels: CalendarExportChannel[] = ["ALL", "MMT", "AIRBNB", "BOOKING_COM"];
         for (const room of rooms) {
           for (const channel of channels) {
-            const content = buildOutboundCalendar(room.name, room.id, room.bookings, channel).toString();
+            const content = buildOutboundCalendar(room.name, room.id, room.bookings).toString();
             await tx.icalSnapshot.upsert({
               where: { roomId_channel: { roomId: room.id, channel } },
               update: { content },

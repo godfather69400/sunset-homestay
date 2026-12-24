@@ -191,6 +191,7 @@ export async function PATCH(request: Request) {
             checkOut: row.checkOut,
             action: "UNBLOCKED",
             origin: row.source === "MANUAL" ? "OWNER_BLOCK" : "OWNER_CANCELLATION",
+            publishToOtas: row.source === "DIRECT",
           });
         }
       }
@@ -207,6 +208,7 @@ export async function PATCH(request: Request) {
             checkOut: row.checkOut,
             action: "BLOCKED",
             origin: row.source === "MANUAL" ? "OWNER_BLOCK" : "WEBSITE_BOOKING",
+            publishToOtas: row.source === "DIRECT",
           });
         }
       }

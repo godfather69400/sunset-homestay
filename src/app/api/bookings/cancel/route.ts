@@ -46,6 +46,7 @@ export async function POST(request: Request) {
           checkOut: row.checkOut,
           action: "UNBLOCKED",
           origin: "GUEST_CANCELLATION",
+          publishToOtas: true,
         });
       }
     }

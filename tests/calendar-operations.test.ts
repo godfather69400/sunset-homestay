@@ -28,12 +28,22 @@ test("calendar activity logs only future nights and logs date changes without re
     rows.map(row => [toDateKey(row.stayDate as Date), row.action, row.destination]).sort(),
     [
       [toDateKey(today), "BLOCKED", null],
-      [toDateKey(today), "BLOCKED", "AIRBNB"],
-      [toDateKey(today), "BLOCKED", "BOOKING_COM"],
       [toDateKey(addDays(today, 1)), "BLOCKED", null],
-      [toDateKey(addDays(today, 1)), "BLOCKED", "AIRBNB"],
-      [toDateKey(addDays(today, 1)), "BLOCKED", "BOOKING_COM"],
     ].sort(),
+  );
+  rows.length = 0;
+
+  await recordCalendarOperation(tx, {
+    roomId: "room",
+    checkIn: today,
+    checkOut: addDays(today, 2),
+    action: "BLOCKED",
+    origin: "WEBSITE_BOOKING",
+    publishToOtas: true,
+  });
+  assert.deepEqual(
+    rows.map(row => row.destination).sort(),
+    [null, null, "AIRBNB", "AIRBNB", "BOOKING_COM", "BOOKING_COM", "MMT", "MMT"].sort(),
   );
   rows.length = 0;
 
@@ -48,11 +58,29 @@ test("calendar activity logs only future nights and logs date changes without re
     rows.map(row => [toDateKey(row.stayDate as Date), row.action, row.destination]).sort(),
     [
       [toDateKey(today), "UNBLOCKED", null],
-      [toDateKey(today), "UNBLOCKED", "AIRBNB"],
-      [toDateKey(today), "UNBLOCKED", "BOOKING_COM"],
       [toDateKey(addDays(today, 3)), "BLOCKED", null],
-      [toDateKey(addDays(today, 3)), "BLOCKED", "AIRBNB"],
-      [toDateKey(addDays(today, 3)), "BLOCKED", "BOOKING_COM"],
+    ].sort(),
+  );
+  rows.length = 0;
+
+  await recordCalendarDateChanges(tx, {
+    roomId: "room",
+    previous: { checkIn: today, checkOut: addDays(today, 3) },
+    next: { checkIn: addDays(today, 1), checkOut: addDays(today, 4) },
+    origin: "WEBSITE_BOOKING",
+    publishToOtas: true,
+  });
+  assert.deepEqual(
+    rows.map(row => [row.action, row.destination]).sort(),
+    [
+      ["UNBLOCKED", null],
+      ["UNBLOCKED", "AIRBNB"],
+      ["UNBLOCKED", "BOOKING_COM"],
+      ["UNBLOCKED", "MMT"],
+      ["BLOCKED", null],
+      ["BLOCKED", "AIRBNB"],
+      ["BLOCKED", "BOOKING_COM"],
+      ["BLOCKED", "MMT"],
     ].sort(),
   );
 });

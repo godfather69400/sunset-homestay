@@ -101,15 +101,18 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
     assert.equal((await syncInboundFeed(feed.id)).released, 1);
     assert.equal(imported()?.paymentStatus, "CANCELLED");
     assert.equal(rows.find(row => row.icalUid?.endsWith("second-uid"))?.paymentStatus, "PAID");
-    assert.ok(operationLogs.some(operation => operation.action === "UNBLOCKED" && operation.origin === "OTA_CANCELLATION"));
-    assert.ok(operationLogs.filter(operation => operation.origin === "OTA_CANCELLATION").every(operation => operation.sourceOta === "MMT" && operation.destination !== "MMT"));
+    const cancellationLogs = operationLogs.filter(operation => operation.origin === "OTA_CANCELLATION");
+    assert.ok(cancellationLogs.some(operation => operation.action === "UNBLOCKED"));
+    assert.ok(cancellationLogs.every(operation => operation.sourceOta === "MMT" && operation.destination === null));
     const activeMmtBooking = rows.find(row => row.source === "ICAL_MMT" && row.icalUid?.endsWith("second-uid"))!;
-    const mmtExport = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[], "MMT").toString();
+    const mmtExport = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[]).toString();
     assert.ok(!mmtExport.includes(activeMmtBooking.bookingNumber!));
-    assert.ok(mmtExport.includes("BLK-20260101-ABCD"));
-    assert.ok(mmtExport.includes("AIR-20260101-ABCD"));
+    assert.ok(!mmtExport.includes("BLK-20260101-ABCD"));
+    assert.ok(!mmtExport.includes("AIR-20260101-ABCD"));
     const genericExport = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[]).toString();
-    assert.ok(genericExport.includes(activeMmtBooking.bookingNumber!), activeMmtBooking.bookingNumber);
+    assert.ok(!genericExport.includes(activeMmtBooking.bookingNumber!), activeMmtBooking.bookingNumber);
+    assert.ok(!genericExport.includes("BLK-20260101-ABCD"));
+    assert.ok(!genericExport.includes("AIR-20260101-ABCD"));
     const direct = buildOutboundCalendar("Room", "room", [{ id: "direct", bookingNumber: "SPH-20260101-ABCD", source: "DIRECT", paymentStatus: "PAID", blocksInventory: true, checkIn: start, checkOut: end }]).toString();
     assert.ok(direct.includes("SPH-20260101-ABCD"));
     assert.ok(direct.includes(`DTSTART;VALUE=DATE:${day(start)}`));
@@ -148,7 +151,7 @@ test("lookup requires both credentials", async () => {
  assert.equal(bookingLookupSchema.safeParse({ bookingNumber: "SPH-1234", guestPhone: "9876543210" }).success, true);
 });
 
-test("outbound calendars include safe inventory blocks and exclude each channel's own imported reservations", async () => {
+test("outbound calendars include only confirmed direct website bookings", async () => {
   const { buildOutboundCalendar } = await import("../src/lib/ical");
   const base = { id: "test", bookingNumber: "SPH-20260101-TEST", checkIn: new Date("2030-01-01"), checkOut: new Date("2030-01-03"), source: "DIRECT", paymentStatus: "PAID", blocksInventory: true };
   for (const change of [
@@ -158,19 +161,10 @@ test("outbound calendars include safe inventory blocks and exclude each channel'
     const calendar = buildOutboundCalendar("Room", "room", [{ ...base, ...change }]).toString();
     assert.ok(!calendar.includes(base.bookingNumber), JSON.stringify(change));
   }
-  for (const [source, channel] of [
-    ["DIRECT", "MMT"],
-    ["MANUAL", "AIRBNB"],
-    ["ICAL_MMT", "MMT"],
-    ["ICAL_AIRBNB", "AIRBNB"],
-    ["ICAL_BOOKING", "BOOKING_COM"],
-  ] as const) {
+  for (const source of ["DIRECT", "MANUAL", "ICAL_MMT", "ICAL_AIRBNB", "ICAL_BOOKING"]) {
     const bookingNumber = `${source}-20300101-TEST`;
     const booking = { ...base, bookingNumber, source };
-    const generic = buildOutboundCalendar("Room", "room", [booking]).toString();
-    assert.ok(generic.includes(bookingNumber));
-    const ownChannel = buildOutboundCalendar("Room", "room", [booking], channel).toString();
-    if (source.startsWith("ICAL_")) assert.ok(!ownChannel.includes(bookingNumber));
-    else assert.ok(ownChannel.includes(bookingNumber));
+    const exported = buildOutboundCalendar("Room", "room", [booking]).toString();
+    assert.equal(exported.includes(bookingNumber), source === "DIRECT");
   }
 });

@@ -11,13 +11,13 @@ Confirmed defects:
 - `src/lib/validations.ts`, `bookingLookupSchema`, and lookup route: one credential permits private stay and financial detail lookup.
 - `package.json`: build pushes schema and seeds production data; `prisma/seed.ts` reactivates inactive rooms.
 
-Export regression found during follow-up: commit `5057ee2` changed channel-specific exports into direct-paid-only exports. That removed owner-created manual blocks and reservations imported from other OTA feeds from the outgoing iCalendar documents. An OTA can interpret those removed events as released inventory. The current working tree restores channel-specific exports: confirmed inventory blocks are shared to other channel feeds, excluding the destination channel's own imported reservations.
+Export policy clarification: the owner chose to publish only confirmed guest bookings made on this website. Imported OTA reservations and owner calendar blocks still affect this website's local availability but are not published to other OTAs. Removing events from a full iCalendar feed can be interpreted by a provider as releasing those dates; reconcile any previously published non-website blocks directly at each OTA before relying on the new policy. Cross-OTA bookings will not propagate automatically under this policy.
 
 Calendar incident: these are confirmed local failure mechanisms, not proof of what happened at MakeMyTrip. Exact attribution requires timestamped OTA input/output snapshots, room mappings and provider polling history. No claim about Goibibo/MMT shared inventory is established.
 
 ## Target and priority plan
 
-Phase 1: read-only channel-specific exports, conservative missing-event retention, successful-sync freshness, dual-credential lookup, safe builds and inactive-room preservation. Confirmed direct reservations, explicit owner blocks and imported reservations from other channels are included in each channel's feed; the destination channel's own imported blocks are excluded. Existing OTA inventory remains local when its source event disappears unless the OTA explicitly cancels it.
+Phase 1: read-only calendar exports, conservative missing-event retention, successful-sync freshness, dual-credential lookup, safe builds and inactive-room preservation. By owner selection, only confirmed direct website reservations are exported. OTA imports block local availability and remain local unless the owner manually blocks them at the other provider. Missing inbound events remain blocked locally unless explicitly cancelled.
 
 Phase 2: persistent LIVE/ENQUIRY_ONLY/SHOWCASE gates and saved export snapshots are implemented in the current working tree. Additive feed ownership, recurrence identity, sync run/audit history, database leases and publication consent remain future work. Move guest-triggered sync to background only after a reliable scheduler and stale-data rejection policy exist.
 
@@ -31,7 +31,7 @@ Phase 1 required no database migration. The current work adds a `WebsiteMode` en
 
 ## Acceptance matrix
 
-Automated: each channel excludes its own imported reservations while retaining confirmed direct, manual and other-channel reservations; pending/cancelled/non-blocking rows are excluded; malformed feeds retain inventory; missing events retain blocks; explicit cancellation affects only its source; date-change logs avoid recording unchanged nights; past-date log rows are pruned.
+Automated: outbound feeds include only confirmed direct website bookings; owner blocks and imported OTA reservations are excluded; pending/cancelled/non-blocking rows are excluded; malformed feeds retain inventory; missing inbound events retain blocks; explicit cancellation affects only its source; date-change logs avoid recording unchanged nights; past-date log rows are pruned.
 
 Outstanding gates: actual PostgreSQL races and operating-mode transition integration, feed replacement/recurrences, payment/refund retry and crash recovery, invoice immutability, authenticated browser journeys and real OTA before/after snapshots. Unit tests cannot establish provider behavior.
 

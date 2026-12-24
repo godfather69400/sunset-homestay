@@ -9,6 +9,7 @@ type OperationContext = {
   action: CalendarLogAction;
   origin: CalendarLogOrigin;
   sourceOta?: OtaName | null;
+  publishToOtas?: boolean;
 };
 
 function upcomingNights(checkIn: Date, checkOut: Date) {
@@ -22,7 +23,9 @@ async function recordDates(
   dates: Date[],
 ) {
   if (!dates.length) return;
-  const destinations = OUTBOUND_CHANNELS.filter(channel => channel !== context.sourceOta);
+  const destinations = context.publishToOtas
+    ? OUTBOUND_CHANNELS.filter(channel => channel !== context.sourceOta)
+    : [];
   const rows = dates.flatMap(stayDate => [
     {
       roomId: context.roomId,
@@ -66,6 +69,7 @@ export async function recordCalendarDateChanges(
     roomId: context.roomId,
     origin: context.origin,
     sourceOta: context.sourceOta,
+    publishToOtas: context.publishToOtas,
   };
   await recordDates(tx, { ...operation, action: "UNBLOCKED" }, released);
   await recordDates(tx, { ...operation, action: "BLOCKED" }, added);
