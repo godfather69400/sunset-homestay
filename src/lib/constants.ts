@@ -19,10 +19,15 @@ export const PROPERTY = {
   coordinates: { lat: 32.0422, lng: 76.7231 },
   whatsappPrefill:
     "Hi, I'm interested in booking a room at Sunset Point Homestay, Bir.",
-  heroImage: "/images/property/guest-bcc6f5.jpg",
+  heroImage: "/images/property/october-valley.jpg",
   // Every real photo of the house — all of it is static assets served from
   // Vercel's CDN, so there is no server-memory cost to showing all of them.
   gallery: [
+    "/images/property/october-valley.jpg",
+    "/images/property/october-sunset.jpg",
+    "/images/property/october-balcony.jpg",
+    "/images/property/october-terrace.jpg",
+    "/images/property/october-room.jpg",
     "/images/property/guest-bcc6f5.jpg",
     "/images/property/hero-listing.jpg",
     "/images/property/sunset-room.jpg",

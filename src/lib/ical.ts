@@ -90,7 +90,7 @@ export function normalizeStayWindow(start: Date, end: Date | null) {
 export function buildOutboundCalendar(
   roomName: string,
   roomId: string,
-  bookings: { id: string; bookingNumber: string; checkIn: Date; checkOut: Date; source: string }[],
+  bookings: { id: string; bookingNumber: string; checkIn: Date; checkOut: Date; source: string; paymentStatus?: string; blocksInventory?: boolean }[],
 ): ICalCalendar {
   const calendar = ical({
     name: `${PROPERTY.name} — ${roomName}`,
@@ -101,6 +101,8 @@ export function buildOutboundCalendar(
   });
 
   for (const booking of bookings) {
+    // Manual publication requires explicit consent, which is not yet modeled.
+    if (booking.source !== "DIRECT" || booking.paymentStatus !== "PAID" || booking.blocksInventory !== true) continue;
     try {
       const { checkIn, checkOut } = normalizeStayWindow(booking.checkIn, booking.checkOut);
       calendar.createEvent({
@@ -224,7 +226,10 @@ export async function syncInboundFeed(feedId: string) {
       const rawUid = booking.icalUid?.startsWith(`${source}:`)
         ? booking.icalUid.slice(source.length + 1) : booking.icalUid;
       if (!rawUid || booking.paymentStatus === "CANCELLED") continue;
-      if (cancelled.has(rawUid) || (!cancellationOnly && !events.has(rawUid) && booking.checkOut > today)) {
+      if (!cancellationOnly && !events.has(rawUid) && !cancelled.has(rawUid) && booking.checkOut > today) {
+        errors.push(`Retained missing event for owner review: ${booking.bookingNumber}`);
+      }
+      if (cancelled.has(rawUid)) {
         await tx.booking.update({ where: { id: booking.id }, data: {
           paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "OTA",
         } });
@@ -283,7 +288,7 @@ export async function syncAllInboundFeeds(options: { roomId?: string; staleOnly?
   const feeds = await prisma.icalFeed.findMany({
     where: {
       roomId: options.roomId,
-      ...(options.staleOnly ? { updatedAt: { lt: new Date(Date.now() - 15 * 60 * 1000) } } : {}),
+      ...(options.staleOnly ? { OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: new Date(Date.now() - 15 * 60 * 1000) } }] } : {}),
     },
     include: { room: true },
   });

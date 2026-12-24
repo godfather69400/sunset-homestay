@@ -2,6 +2,7 @@ import { refreshStaleCalendars } from "@/lib/ical";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getOccupiedDates } from "@/lib/availability";
+import { CALENDAR_UNAVAILABLE, feedsReady } from "@/lib/calendar-health";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -22,6 +23,8 @@ export async function GET(
     }
 
     await refreshStaleCalendars(room.id);
+    const feeds = await prisma.icalFeed.findMany({ where: { roomId: room.id } });
+    if (!feedsReady(feeds)) return NextResponse.json({ error: CALENDAR_UNAVAILABLE }, { status: 503 });
     const dates = await getOccupiedDates(room.id);
     return NextResponse.json({ dates });
   } catch (error) {

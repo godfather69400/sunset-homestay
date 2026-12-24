@@ -1,7 +1,6 @@
-import { refreshStaleCalendars } from "@/lib/ical";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { otaToSource, buildOutboundCalendar } from "@/lib/ical";
+import { buildOutboundCalendar } from "@/lib/ical";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,15 +22,12 @@ export async function GET(request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Room not found" }, { status: 404 });
   }
 
-  const channel = new URL(request.url).searchParams.get("channel");
-  const ownSource = channel === "MMT" || channel === "AIRBNB" || channel === "BOOKING_COM" ? otaToSource(channel) : undefined;
-  await refreshStaleCalendars(room.id);
   const bookings = await prisma.booking.findMany({
     where: {
       roomId: room.id,
       blocksInventory: true,
       paymentStatus: "PAID",
-      ...(ownSource ? { source: { not: ownSource } } : {}),
+      source: "DIRECT",
       checkOut: { gt: new Date() },
     },
     select: {
@@ -40,6 +36,8 @@ export async function GET(request: Request, { params }: RouteContext) {
       checkIn: true,
       checkOut: true,
       source: true,
+      paymentStatus: true,
+      blocksInventory: true,
     },
     orderBy: { checkIn: "asc" },
   });

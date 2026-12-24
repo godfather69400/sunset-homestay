@@ -13,12 +13,12 @@ export const dynamic = "force-dynamic";
 
 const FAQS = [
   {
-    q: "Is it cheaper to book directly on this website than on MakeMyTrip, Goibibo or Airbnb?",
-    a: "Yes. Booking direct on sunset-homestay.vercel.app avoids the 15-20% commission OTAs charge, so Sunset Point Homestay can offer these rooms at a lower price here than on any OTA listing, with the savings passed to you.",
+    q: "Why book directly with the homestay?",
+    a: "Speak with the owner, check prices for your dates and manage your reservation here. Compare the complete stay price and terms before choosing how to book.",
   },
   {
     q: "Do I have to pay the full amount upfront?",
-    a: "No. The owner sets an advance-payment percentage (shown at checkout) — you can pay a partial advance online via UPI/cards and settle the balance at check-in.",
+    a: "The owner sets the payment percentage, which is shown before checkout. You may be asked for an advance or the full amount. Any remaining balance is shown before payment.",
   },
   {
     q: "Can I cancel my booking, and will I get a refund?",
@@ -125,18 +125,16 @@ export default async function HomePage({
         guests={Number.isFinite(guests) ? guests : 2}
       />
       <section className="mx-auto my-20 max-w-6xl px-4">
-        <h2 className="font-serif text-3xl">Book direct and save</h2>
+        <h2 className="font-serif text-3xl">Your stay, directly with us</h2>
         <p className="mt-3 max-w-3xl text-muted-foreground">
-          MakeMyTrip, Goibibo and Airbnb charge Sunset Point Homestay a 15-20% commission on every booking. Booking
-          directly on this website skips that commission entirely, so these same rooms are priced lower here than on
-          any OTA listing. You also get a flexible advance-payment option (pay a part now, the rest at check-in),
-          direct WhatsApp contact with the owner for anything you need, and a simple self-service cancellation policy
-          — no call centre, no middleman.
+          Plan your stay with the people who welcome you. Check the complete room price for your dates,
+          see the payment amount and cancellation terms before checkout, or speak with the owner on WhatsApp.
+          Whether you are travelling alone or bringing a group, we can help you find the right rooms.
         </p>
         <HousePolicies policies={settings.housePolicies} />
       </section>
       <PropertyDetails settings={settings} />
-      <section className="mx-auto mb-20 max-w-6xl px-4">
+      <section id="experiences" className="mx-auto mb-20 max-w-6xl scroll-mt-24 px-4">
         <h2 className="font-serif text-3xl">Things to do nearby</h2>
         <p className="mt-2 max-w-2xl text-muted-foreground">
           We don&apos;t run these activities ourselves, but we&apos;ll safely connect you with trusted local guides —

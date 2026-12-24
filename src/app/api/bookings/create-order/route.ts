@@ -10,6 +10,7 @@ import { getRazorpay, rupeesToPaise } from "@/lib/razorpay";
 import { getDepositPercent } from "@/lib/settings";
 import { notifyFailure } from "@/lib/alerts";
 import { allocateGuests } from "@/lib/room-allocation";
+import { CALENDAR_UNAVAILABLE, feedsReady } from "@/lib/calendar-health";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
     const razorpay = getRazorpay();
     const ref = generateBookingNumber();
     const reserved = await withRoomLocks(ids, async tx => {
+      const feeds = await tx.icalFeed.findMany({ where: { roomId: { in: ids } } });
+      if (!feedsReady(feeds)) return "CALENDAR_UNAVAILABLE" as const;
       const rooms = await tx.room.findMany({
         where: { id: { in: ids }, isActive: true },
         include: { priceOverrides: { where: { date: { gte: checkIn, lt: checkOut } } } },
@@ -55,6 +58,7 @@ export async function POST(request: Request) {
       }
       return { bookings, rooms, options };
     });
+    if (reserved === "CALENDAR_UNAVAILABLE") return NextResponse.json({ error: CALENDAR_UNAVAILABLE }, { status: 503 });
     if (!reserved) return NextResponse.json({ error: "The selected rooms are unavailable or cannot accommodate your group. Please check availability again." }, { status: 409 });
     const bookingIds = reserved.bookings.map(row => row.id);
     const totalAmount = reserved.bookings.reduce((sum, row) => sum + row.totalAmount, 0);

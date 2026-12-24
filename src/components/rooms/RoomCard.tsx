@@ -15,10 +15,12 @@ type RoomCardProps = {
   availability?: RoomOption;
   requestedGuests?: number;
   checking?: boolean;
+  checkIn?: string;
+  checkOut?: string;
   onBook?: (room: PublicRoom) => void;
 };
 
-export function RoomCard({ room, onBook, availability, requestedGuests, checking }: RoomCardProps) {
+export function RoomCard({ room, onBook, availability, requestedGuests, checking, checkIn, checkOut }: RoomCardProps) {
   return (
     <article className="overflow-hidden rounded-3xl border bg-card shadow-soft">
       <GalleryTrigger images={room.images} alt={room.name} className="group relative aspect-[16/11] w-full">
@@ -66,7 +68,7 @@ export function RoomCard({ room, onBook, availability, requestedGuests, checking
           <div className="flex flex-col gap-2">
             <Button disabled={checking || Boolean(availability && (!availability.available || room.maxGuests < (requestedGuests ?? 1)))} onClick={() => onBook?.(room)}>{checking ? "Checking..." : availability && !availability.available ? "Unavailable" : availability && room.maxGuests < (requestedGuests ?? 1) ? "Choose combination" : "Book now"}</Button>
             <Button variant="outline" asChild>
-              <Link href={`/rooms/${room.slug}`}>
+              <Link href={`/rooms/${room.slug}${checkIn && checkOut ? `?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${requestedGuests ?? 2}` : ""}`}>
                 <Mountain className="mr-1.5 h-4 w-4" />
                 Details
               </Link>

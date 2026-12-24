@@ -34,6 +34,7 @@ export function HomeExperience({
 }) {
   const [selected, setSelected] = useState<PublicRoom[]>([]);
   const [availability, setAvailability] = useState<{ results: RoomOption[]; combinations: { rooms: RoomAllocation[]; totalAmount: number; capacity: number }[]; availableCapacity: number } | null>(null);
+  const [retry, setRetry] = useState(0);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -51,8 +52,7 @@ export function HomeExperience({
       .catch(error => { if (!controller.signal.aborted) setError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [checkIn, checkOut, guests]);
-  const [hoveredPhoto, setHoveredPhoto] = useState<number | null>(null);
+  }, [checkIn, checkOut, guests, retry]);
   const sorted = useMemo(() => [...rooms].sort((a, b) => Number(Boolean(availability?.results.find(row => row.roomId === b.id)?.available)) - Number(Boolean(availability?.results.find(row => row.roomId === a.id)?.available))), [rooms, availability]);
   const propertyGallery = useMemo(() => [...PROPERTY.gallery], []);
   const { openAt: openPropertyPhoto, lightbox: propertyLightbox } = usePhotoLightbox(
@@ -65,7 +65,7 @@ export function HomeExperience({
       <section id="rooms" className="mx-auto mt-16 max-w-6xl px-4">
         <div className="mb-8 max-w-2xl">
           <p className="text-sm uppercase tracking-[0.2em] text-primary">{rooms.length} rooms</p>
-          <h2 className="mt-2 font-serif text-4xl">Stay above Bir, looking at the Dhauladhar</h2>
+          <h2 className="mt-2 font-serif text-4xl">A room with a slower rhythm</h2>
           <p className="mt-3 text-muted-foreground">
             Photos are from this house — the sunset balcony, forest sit-outs and family terrace in Vill Kotli. Rates move for weekends and paragliding weeks.
           </p>
@@ -74,7 +74,7 @@ export function HomeExperience({
           <h3 className="font-serif text-2xl">Availability for {guests} guests</h3>
           <p className="mt-1 text-sm text-muted-foreground">{checkIn} to {checkOut}</p>
           {checking && <p className="mt-3 text-sm">Checking live room availability...</p>}
-          {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+          {error && <div className="mt-3 space-y-2" role="alert"><p className="text-sm text-destructive">{error}</p><a className="inline-flex rounded-full border px-4 py-2 text-sm" href={`https://wa.me/${PROPERTY.phoneDigits}`}>Ask the owner about these dates</a><Button variant="outline" className="ml-2" onClick={() => setRetry(value => value + 1)}>Try again</Button></div>}
           {availability && <>
             <p className="mt-3 font-medium">{availability.results.filter(room => room.available).length} rooms free &middot; capacity for {availability.availableCapacity} guests for the full stay.</p>
             {!availability.combinations.length ? <p className="mt-2 text-sm text-destructive">There is insufficient space for your group on these dates. Try different dates or fewer guests.</p> : (
@@ -95,47 +95,28 @@ export function HomeExperience({
         {rooms.length === 0 && <p className="rounded-xl border p-4">No rooms are currently available to book online. Please contact the homestay.</p>}
         <div className="grid gap-6 md:grid-cols-2">
           {sorted.map((room) => (
-            <RoomCard key={room.id} room={room} availability={availability?.results.find(result => result.roomId === room.id)} requestedGuests={guests} checking={checking} onBook={room => setSelected([room])} />
+            <RoomCard key={room.id} room={room} availability={availability?.results.find(result => result.roomId === room.id)} requestedGuests={guests} checkIn={checkIn} checkOut={checkOut} checking={checking || Boolean(error)} onBook={room => setSelected([room])} />
           ))}
         </div>
       </section>
 
 
-      <section className="mx-auto mt-16 max-w-6xl px-4">
-        <p className="text-sm uppercase tracking-[0.2em] text-primary">From the house in Vill Kotli</p>
-        <h2 className="mt-2 font-serif text-3xl">The actual sunset, balcony and hillside</h2>
+      <section id="gallery" className="mx-auto mt-20 max-w-6xl scroll-mt-24 px-4">
+        <p className="text-sm uppercase tracking-[0.2em] text-primary">Life at Sunset Point</p>
+        <h2 className="mt-2 font-serif text-3xl">Stay for the view. Remember the moments.</h2>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           {propertyGallery.length} real photos of the house — tap any to see it full-screen.
         </p>
-        <div className="-mx-4 mt-6 flex items-center overflow-x-auto px-8 pb-6 pt-2">
-          {propertyGallery.map((src, index) => (
-            <button
-              type="button"
-              key={src}
-              onClick={() => openPropertyPhoto(index)}
-              onMouseEnter={() => setHoveredPhoto(index)}
-              onMouseLeave={() => setHoveredPhoto((current) => (current === index ? null : current))}
-              onFocus={() => setHoveredPhoto(index)}
-              onBlur={() => setHoveredPhoto((current) => (current === index ? null : current))}
-              className={`group relative shrink-0 transition-transform duration-300 ease-out hover:-translate-y-3 hover:scale-105 focus-visible:-translate-y-3 focus-visible:scale-105 ${index > 0 ? "-ml-10 sm:-ml-14" : ""}`}
-              style={{ zIndex: hoveredPhoto === index ? 50 : index }}
-              aria-label={`View photo ${index + 1} of ${propertyGallery.length}`}
-            >
-              <span
-                className="relative block h-44 w-32 overflow-hidden rounded-2xl border-4 border-background shadow-lg sm:h-60 sm:w-44"
-                style={{ transform: `rotate(${((index % 2 === 0 ? -1 : 1) * (3 + (index % 3) * 2)).toFixed(0)}deg)` }}
-              >
-                <Image
-                  src={src}
-                  alt="Sunset Point Homestay, Bir"
-                  fill
-                  className="object-cover"
-                  sizes="200px"
-                />
-              </span>
+        <div className="mt-7 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+          {propertyGallery.slice(0, 5).map((src, index) => (
+            <button type="button" key={src} onClick={() => openPropertyPhoto(index)}
+              className={`group relative overflow-hidden rounded-2xl bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary ${index === 0 ? "col-span-2 aspect-[4/3] md:row-span-2 md:aspect-auto" : "aspect-[4/3]"}`}
+              aria-label={`Open photo: ${["clouds over the Bir valley", "sunset from the balcony", "an evening on the balcony", "the shared terrace", "a sunlit room"][index]}`}>
+              <Image src={src} alt={["Clouds over the Bir valley", "Golden sunset from the balcony", "An evening on the homestay balcony", "Guests on the shared terrace", "Sunlight through corner windows in a room"][index]} fill className="object-cover transition-transform duration-500 group-hover:scale-105" sizes="(max-width: 768px) 50vw, 560px" />
             </button>
           ))}
         </div>
+        <Button variant="outline" className="mt-5 rounded-full" onClick={() => openPropertyPhoto(0)}>Explore all {propertyGallery.length} photographs</Button>
         {propertyLightbox}
       </section>
 

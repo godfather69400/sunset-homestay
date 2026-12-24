@@ -58,8 +58,8 @@ export default function ManageBookingPage() {
 
   async function lookup(event: FormEvent) {
     event.preventDefault();
-    if (!bookingNumber.trim() && !guestPhone.trim()) {
-      toast.error("Enter your booking ID or the phone number you booked with.");
+    if (!bookingNumber.trim() || !guestPhone.trim()) {
+      toast.error("Enter your booking ID and the phone number you booked with.");
       return;
     }
     setLoading(true);
@@ -156,7 +156,7 @@ export default function ManageBookingPage() {
     <main className="mx-auto max-w-lg px-4 pb-20 pt-28">
       <h1 className="font-serif text-3xl">Manage your booking</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Find your reservation using the booking ID from your confirmation or your phone number. Enter both to cancel or leave a review.
+        Enter the booking ID from your confirmation and the phone number used to book.
       </p>
 
       <form className="mt-6 space-y-4 rounded-2xl border bg-card p-5" onSubmit={lookup}>
@@ -171,7 +171,7 @@ export default function ManageBookingPage() {
           />
         </div>
         <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
-          <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+          <span className="h-px flex-1 bg-border" /> and <span className="h-px flex-1 bg-border" />
         </div>
         <div>
           <Label htmlFor="guestPhone">Phone number used to book</Label>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -8,11 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { formatDayLabel, formatInr } from "@/lib/utils";
+import type { CalendarEntry } from "@/lib/owner-calendar";
 import { PROPERTY } from "@/lib/constants";
 import { WebsiteContentPanel, ReviewsModerationPanel } from "@/components/admin/WebsiteContent";
 import { RoomDetailsPanel } from "@/components/admin/RoomDetailsPanel";
 
 type Occupancy = {
+  entries?: CalendarEntry[];
   status: "available" | "booked" | "pending" | "blocked";
   bookingId?: string;
   source?: string;
@@ -85,16 +87,21 @@ function copy(value: string) {
 
 export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
+  const [inspected, setInspected] = useState<{ room: string; date: string; entries: CalendarEntry[] } | null>(null);
   const [month, setMonth] = useState(() => format(new Date(), "yyyy-MM"));
   const [days, setDays] = useState<string[]>([]);
   const [rooms, setRooms] = useState<RoomRow[]>([]);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [bookingQuery, setBookingQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const loadVersion = useRef(0);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   async function load(nextMonth = month, query = bookingQuery) {
+    const version = ++loadVersion.current;
     setLoading(true);
+    setDays([]);
+    setRooms([]);
     try {
       const [calRes, bookRes] = await Promise.all([
         fetch(`/api/admin/calendar?month=${nextMonth}`),
@@ -102,6 +109,7 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
       ]);
       const cal = await calRes.json().catch(() => ({}));
       const book = await bookRes.json().catch(() => ({}));
+      if (version !== loadVersion.current) return;
       if (!bookRes.ok) toast.error(book.error || "Could not load bookings and invoices.");
       if (!calRes.ok) {
         toast.error(cal.error ?? "Could not load calendar. Tables may not exist yet.");
@@ -113,14 +121,14 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
     } catch {
       toast.error("Could not load the owner desk.");
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
   }
 
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [month]);
 
   async function toggleBlock(room: RoomRow, date: string) {
     const current = room.occupancy[date];
@@ -137,12 +145,29 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
     await load();
   }
 
+  async function cancelInspectedEntry(entry: CalendarEntry) {
+    if (entry.source.startsWith("ICAL_")) return;
+    if (!window.confirm(`Cancel ${entry.bookingNumber} for its entire stay? If it belongs to a group, the whole group will be cancelled. Any refund needs review. Independent reservations will remain.`)) return;
+    try {
+      const res = await fetch("/api/admin/bookings", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: entry.bookingId, paymentStatus: "CANCELLED" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast.error(data.error || "Could not cancel this reservation."); return; }
+      setInspected(null);
+      toast.success("Selected reservation cancelled. Check remaining blocks and any refund due.");
+      await load();
+    } catch { toast.error("Could not update this reservation. Refresh before trying again."); }
+  }
+
   // Cancels a guest booking (or clears a stale OTA hold) straight from the
   // calendar cell — the room frees up immediately once cancelled.
   async function cancelOccupiedCell(room: RoomRow, date: string) {
     const cell = room.occupancy[date];
     if (!cell?.bookingId) return;
     const isOta = cell.source?.startsWith("ICAL_");
+    if (isOta) { toast.info("This reservation is managed by its OTA. Make changes there, then synchronize calendars."); return; }
     const label = `${cell.source ?? ""}${cell.guestName ? ` · ${cell.guestName}` : ""}${cell.notes ? ` · ${cell.notes}` : ""}`;
     const message = isOta
       ? `${label}\n\nThis night is held by an OTA calendar sync. Only clear it here if you have already cancelled the reservation on that OTA — otherwise it will just re-sync on the next pull.\n\nClear this hold and free the room?`
@@ -165,6 +190,11 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
   function handleCellClick(room: RoomRow, date: string, shiftKey: boolean) {
     if (shiftKey) {
       saveDayPrice(room, date);
+      return;
+    }
+    const entries = room.occupancy[date]?.entries ?? [];
+    if (entries.length > 1 || entries.some(entry => entry.source.startsWith("ICAL_"))) {
+      setInspected({ room: room.name, date, entries });
       return;
     }
     const status = room.occupancy[date]?.status ?? "available";
@@ -295,8 +325,7 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
       {tab === "inventory" && (
         <section className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Use Generate walk-in invoice above to bill a guest and reserve a room. Tap an empty cell for a calendar-only hold. Tap a booked or OTA cell to see who/what it is and
-            cancel it if needed. Shift-tap any cell to set that night’s rate.
+            Use Generate walk-in invoice above to bill a guest and reserve a room. Tap an empty cell for a calendar-only hold. Tap an OTA or conflict cell to inspect every reservation. Imported OTA reservations are read-only. Shift-tap any cell to set that night’s rate.
           </p>
           <div className="overflow-x-auto rounded-2xl border bg-card">
             <table className="min-w-[900px] w-full text-xs">
@@ -325,13 +354,13 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
                             type="button"
                             title={`${cell.status}${cell.source ? ` · ${cell.source}` : ""}${cell.guestName ? ` · ${cell.guestName}` : ""}${cell.notes ? ` · ${cell.notes}` : ""}`}
                             onClick={(event) => handleCellClick(room, day, event.shiftKey)}
-                            className={`flex h-14 w-14 flex-col items-center justify-center rounded-lg ${STATUS_CLASS[cell.status]}`}
+                            className={`flex h-14 w-14 flex-col items-center justify-center rounded-lg ${cell.entries && cell.entries.length > 1 ? "bg-red-700 text-white ring-2 ring-red-900" : STATUS_CLASS[cell.status]}`}
                           >
                             <span className="font-medium">
                               {formatInr(room.prices[day] ?? room.basePrice).replace("₹", "")}
                             </span>
                             <span className="text-[10px] uppercase">
-                              {cell.status === "available" ? "" : cell.status}
+                              {cell.entries && cell.entries.length > 1 ? `${cell.entries.length} overlap` : cell.status === "available" ? "" : cell.status}
                             </span>
                           </button>
                         </td>
@@ -344,6 +373,24 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
           </div>
         </section>
       )}
+
+      <Dialog open={Boolean(inspected)} onOpenChange={open => { if (!open) setInspected(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{inspected?.room} &middot; {inspected?.date}</DialogTitle>
+            <DialogDescription>Every independent reservation below blocks this night. Changing one does not release the others.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-3 overflow-y-auto">
+            {inspected?.entries.map(entry => <div key={entry.bookingId} className="rounded-xl border p-4 text-sm">
+              <p className="font-medium">{entry.bookingNumber} &middot; {entry.source}</p>
+              <p>{entry.guestName}</p>
+              {entry.notes && <p className="mt-1 text-muted-foreground">{entry.notes}</p>}
+              <p className="mt-2 text-muted-foreground">{entry.source.startsWith("ICAL_") ? "Managed by the originating OTA. Make changes there, then sync calendars." : "Local owner blocks do not publish to OTAs. Cancelling a direct booking withdraws its own exported event, subject to OTA refresh."}</p>
+              {!entry.source.startsWith("ICAL_") && <Button variant="outline" className="mt-3" onClick={() => cancelInspectedEntry(entry)}>Cancel this reservation or block</Button>}
+            </div>)}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {tab === "rooms" && (
         <div className="grid gap-6 lg:grid-cols-1">

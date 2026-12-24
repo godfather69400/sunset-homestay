@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { refreshStaleCalendars } from "@/lib/ical";
 import { expireStalePendingBookings } from "@/lib/availability";
 import { addDays, eachNight, parseDateKey, todayKeyIst, toDateKey } from "@/lib/utils";
+import { CALENDAR_UNAVAILABLE, feedsReady } from "@/lib/calendar-health";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -10,6 +11,8 @@ export const maxDuration = 60;
 export async function GET() {
   try {
     await refreshStaleCalendars();
+    const feeds = await prisma.icalFeed.findMany({ where: { room: { isActive: true } } });
+    if (!feedsReady(feeds)) return NextResponse.json({ error: CALENDAR_UNAVAILABLE }, { status: 503 });
     await expireStalePendingBookings();
     const from = parseDateKey(todayKeyIst())!;
     const to = addDays(from, 366);

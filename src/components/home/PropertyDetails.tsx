@@ -8,7 +8,7 @@ export function PropertyDetails({ settings }: { settings: SiteSettings }) {
       <p className="mt-2 max-w-3xl text-muted-foreground whitespace-pre-line">{settings.aboutProperty}</p>
 
       <div className="mt-8 grid gap-6 md:grid-cols-2">
-        <div className="rounded-2xl border bg-card p-6">
+        <div id="location" className="scroll-mt-24 rounded-2xl border bg-card p-6">
           <h3 className="font-serif text-2xl">How to reach</h3>
           <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{settings.howToReach}</p>
         </div>

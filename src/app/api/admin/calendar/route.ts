@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { addDays, eachNight, startOfDay, toDateKey } from "@/lib/utils";
 import { expireStalePendingBookings } from "@/lib/availability";
 import { quoteStay } from "@/lib/pricing";
+import { calendarEntries } from "@/lib/owner-calendar";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -16,6 +17,7 @@ export async function GET(request: Request) {
   }
 
   const monthParam = new URL(request.url).searchParams.get("month");
+  if (monthParam && !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) return NextResponse.json({ error: "Invalid month" }, { status: 400 });
   const base = monthParam ? new Date(`${monthParam}-01T00:00:00`) : startOfDay(new Date());
   const year = base.getFullYear();
   const month = base.getMonth();
@@ -47,41 +49,10 @@ export async function GET(request: Request) {
     const days = eachNight(start, end).map((date) => toDateKey(date));
 
   const payload = rooms.map((room) => {
-    const occupancy: Record<
-      string,
-      {
-        status: "available" | "booked" | "pending" | "blocked";
-        bookingId?: string;
-        source?: string;
-        guestName?: string;
-        notes?: string | null;
-        bookingNumber?: string;
-      }
-    > = {};
-
-    for (const day of days) {
-      occupancy[day] = { status: "available" };
-    }
-
-    for (const booking of room.bookings) {
-      for (const night of eachNight(booking.checkIn, booking.checkOut)) {
-        const key = toDateKey(night);
-        if (!occupancy[key]) continue;
-        occupancy[key] = {
-          status:
-            booking.source === "MANUAL" && booking.totalAmount === 0 && !booking.invoiceIssuedAt
-              ? "blocked"
-              : booking.paymentStatus === "PENDING"
-                ? "pending"
-                : "booked",
-          bookingId: booking.id,
-          source: booking.source,
-          guestName: booking.guestName,
-          notes: booking.notes,
-          bookingNumber: booking.bookingNumber,
-        };
-      }
-    }
+    const entries = calendarEntries(days, room.bookings);
+    const occupancy = Object.fromEntries(days.map(day => [day, {
+      ...(entries[day][0] ?? { status: "available" }), entries: entries[day],
+    }]));
 
     const prices: Record<string, number> = {};
     for (const day of days) {

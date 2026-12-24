@@ -16,7 +16,6 @@ async function main() {
       update: {
         images: [...room.images],
         sortOrder: room.sortOrder,
-        isActive: true,
         ...(existing && !existing.basePriceCustomized ? { basePrice: room.basePrice } : {}),
         ...(existing && !existing.detailsCustomized
           ? {

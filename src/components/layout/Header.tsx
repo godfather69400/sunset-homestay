@@ -2,12 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { Menu, X } from "lucide-react";
 import { PROPERTY } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 export function Header() {
   const pathname = usePathname();
   const onHero = pathname === "/";
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sectionHref = (href: string) => onHero && href.startsWith("/#") ? href.slice(1) : href;
+  const links = [
+    { href: "/#rooms", label: "Rooms" }, { href: "/#stay", label: "Amenities" },
+    { href: "/#gallery", label: "Gallery" }, { href: "/#experiences", label: "Experiences" },
+    { href: "/#location", label: "Location" }, { href: "/#contact", label: "Contact" },
+    { href: "/manage-booking", label: "Manage booking" },
+  ];
 
   return (
     <header
@@ -23,23 +33,16 @@ export function Header() {
         >
           {PROPERTY.shortName}
         </Link>
-        <nav className={cn("flex items-center gap-2 text-xs sm:gap-4 sm:text-sm", onHero ? "text-white/90" : "text-foreground")}>
-          <Link href="/#rooms">Rooms</Link>
-          <Link href="/#stay" className="hidden sm:inline">Services</Link>
-          <Link href="/#reviews" className="hidden sm:inline">
-            Reviews
-          </Link>
-          <Link href="/manage-booking">
-            Manage booking
-          </Link>
-          <Link
-            href="/admin"
-            className={cn("rounded-full px-3 py-1.5", onHero ? "bg-white/15 backdrop-blur" : "bg-muted")}
-          >
-            Owner
-          </Link>
+        <nav aria-label="Main navigation" className={cn("hidden items-center gap-5 text-sm lg:flex", onHero ? "text-white/90" : "text-foreground")}>
+          {links.map(link => <Link key={link.href} href={sectionHref(link.href)} className="py-2 hover:underline underline-offset-4">{link.label}</Link>)}
         </nav>
+        <button type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen(!menuOpen)} className={cn("rounded-full border p-3 lg:hidden", onHero ? "border-white/40 text-white" : "text-foreground")}>
+          {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </button>
       </div>
+      {menuOpen && <nav id="mobile-navigation" aria-label="Mobile navigation" className="mx-4 rounded-2xl border bg-background p-3 text-foreground shadow-soft lg:hidden">
+        {links.map(link => <Link key={link.href} href={sectionHref(link.href)} onClick={() => setMenuOpen(false)} className="block rounded-lg px-4 py-3 hover:bg-muted">{link.label}</Link>)}
+      </nav>}
     </header>
   );
 }

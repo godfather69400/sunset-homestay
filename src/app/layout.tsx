@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     template: `%s · ${PROPERTY.name}`,
   },
   description:
-    "Book Sunset Point Homestay in Bir Billing directly and skip the 15-20% OTA commission MakeMyTrip, Goibibo and Airbnb charge. Pay a partial advance, message the owner directly on WhatsApp, and cancel easily if plans change.",
+    "Slow mornings, mountain views and golden evenings at Sunset Point Homestay in Bir. Explore the rooms, check prices for your dates and speak directly with the owner.",
   keywords: [
     "Sunset Point Homestay",
     "Bir Billing homestay",

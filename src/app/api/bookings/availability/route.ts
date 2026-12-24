@@ -5,6 +5,7 @@ import { expireStalePendingBookings, parseStayDates } from "@/lib/availability";
 import { roomCombinations } from "@/lib/room-allocation";
 import { quoteStay } from "@/lib/pricing";
 import { availabilityQuerySchema } from "@/lib/validations";
+import { CALENDAR_UNAVAILABLE, feedsReady } from "@/lib/calendar-health";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -39,6 +40,8 @@ export async function GET(request: Request) {
     });
 
     await refreshStaleCalendars(parsed.data.roomId);
+    const feeds = await prisma.icalFeed.findMany({ where: { roomId: { in: rooms.map(room => room.id) } } });
+    if (!feedsReady(feeds)) return NextResponse.json({ error: CALENDAR_UNAVAILABLE }, { status: 503 });
     await expireStalePendingBookings();
     const occupied = await prisma.booking.findMany({
       where: { roomId: { in: rooms.map(room => room.id) }, blocksInventory: true, paymentStatus: { in: ["PAID", "PENDING"] }, checkIn: { lt: checkOut }, checkOut: { gt: checkIn } },

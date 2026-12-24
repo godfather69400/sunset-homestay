@@ -12,10 +12,10 @@ import { addDays, formatInr, parseDateKey, todayKeyIst, toDateKey } from "@/lib/
 import type { PublicRoom } from "@/lib/rooms";
 import { PROPERTY } from "@/lib/constants";
 
-export function RoomDetail({ room }: { room: PublicRoom }) {
+export function RoomDetail({ room, initialDates = {}, initialGuests }: { room: PublicRoom; initialDates?: { checkIn?: string; checkOut?: string }; initialGuests?: number }) {
   const [open, setOpen] = useState(false);
-  const [dates, setDates] = useState<{ checkIn?: string; checkOut?: string }>({});
-  const [guests, setGuests] = useState(Math.min(2, room.maxGuests));
+  const [dates, setDates] = useState<{ checkIn?: string; checkOut?: string }>(initialDates);
+  const [guests, setGuests] = useState(initialGuests ?? Math.min(2, room.maxGuests));
   const [occupied, setOccupied] = useState<string[]>([]);
   const [calendarLoaded, setCalendarLoaded] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -75,10 +75,12 @@ export function RoomDetail({ room }: { room: PublicRoom }) {
             <div aria-live="polite" className="text-sm">
               {checking && "Checking live dates..."}
               {error && <p className="text-destructive">{error}</p>}
+              {guests > room.maxGuests && <p>Your group needs more space. Check other rooms to choose a combination.</p>}
               {quote && <p className={quote.available ? "text-emerald-700" : "text-destructive"}>{quote.available ? `Available - ${formatInr(quote.totalAmount)} for ${quote.nights} night(s)` : "This room is unavailable for these dates."}</p>}
             </div>
             <Button className="w-full" size="lg" disabled={!room.isActive || checking || !quote?.available} onClick={() => setOpen(true)}>Book this room</Button>
             <Button className="w-full" variant="outline" asChild><Link href={dates.checkIn && dates.checkOut ? `/?checkIn=${dates.checkIn}&checkOut=${dates.checkOut}&guests=${guests}#rooms` : "/#rooms"}>Check other rooms or book for a larger group</Link></Button>
+            <a className="block text-center text-sm text-primary underline underline-offset-4" href={`https://wa.me/${PROPERTY.phoneDigits}`}>Ask the owner about your stay</a>
           </div>
         </div>
       </div>

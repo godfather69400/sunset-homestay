@@ -1,6 +1,8 @@
 # Sunset Point Homestay — Direct Booking App
 
-Mobile-first Next.js booking site for Sunset Point Homestay, Bir (near Bir Bus Stand / Billing Road). Guests pay with Razorpay UPI/cards. Paid stays lock dates in Postgres and publish to an outbound iCal feed so MakeMyTrip / Airbnb / Booking.com cannot double-book. Inbound OTA `.ics` feeds are pulled on a cron and written as blocking bookings.
+Mobile-first Next.js booking site for Sunset Point Homestay, Bir (near Bir Bus Stand / Billing Road). Guests pay with Razorpay UPI/cards. Confirmed direct stays lock dates locally and publish to an outbound iCal feed. OTA polling delays mean iCalendar cannot guarantee against cross-platform double bookings. Inbound OTA `.ics` feeds are pulled on a cron and written as local blocking bookings.
+
+Builds generate the Prisma client and compile the app; they do not push schema or seed data. Production schema changes require a backup and a reviewed migration plan. See [stabilization audit and release gates](docs/stabilization.md) before deployment. Imported OTA blocks and manual blocks are not exported. Missing inbound events remain blocked pending review; explicit source cancellations can release their corresponding local blocks.
 
 ## Stack
 

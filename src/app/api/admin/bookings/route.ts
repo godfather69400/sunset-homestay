@@ -97,6 +97,7 @@ export async function PATCH(request: Request) {
   const { id, ...data } = parsed.data;
   const existing = await prisma.booking.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+  if (existing.source.startsWith("ICAL_")) return NextResponse.json({ error: "This reservation is managed by its originating OTA. Make changes there, then synchronize calendars." }, { status: 409 });
   const members = await prisma.booking.findMany({ where: reservationWhere(existing) });
   if (data.blockInvoiceCalendar) {
     try {
@@ -123,6 +124,7 @@ export async function PATCH(request: Request) {
   }
   const booking = await withRoomLocks(members.map(member => member.roomId), async (tx) => {
     const current = await tx.booking.findUniqueOrThrow({ where: { id } });
+    if (current.source.startsWith("ICAL_")) return null;
     if (current.invoiceIssuedAt && data.paymentStatus === "PENDING") return null;
     if (data.manualRefundAmount !== undefined) {
       const group = await tx.booking.findMany({ where: reservationWhere(current), include: { room: { select: { name: true } } } });
@@ -203,12 +205,18 @@ export async function POST(request: Request) {
           paymentStatus: "PAID", blocksInventory: true, invoiceIssuedAt: null,
         } });
         if (matches.length !== 1) return NextResponse.json({ error: "Expected exactly one confirmed reservation with these stay dates and no invoice." }, { status: 409 });
+        if (matches[0].source.startsWith("ICAL_")) return NextResponse.json({ error: "Imported OTA reservations are read-only. Generate a separate invoice instead." }, { status: 409 });
         if (matches[0].groupRef) return NextResponse.json({ error: "Issue an invoice from the existing group booking row." }, { status: 409 });
         if (matches[0].razorpayPaymentId && (matches[0].totalAmount !== data.totalAmount || matches[0].depositAmount !== data.depositAmount)) {
           return NextResponse.json({ error: "Invoice amounts must match the existing online payment record." }, { status: 409 });
         }
         const booking = await tx.booking.update({ where: { id: matches[0].id }, data: {
-          ...invoiceData, notes: [matches[0].notes, data.notes].filter(Boolean).join(" | "),
+          ...invoiceData,
+          ...(matches[0].source === "DIRECT" ? {
+            guestName: matches[0].guestName, guestPhone: matches[0].guestPhone,
+            guestEmail: matches[0].guestEmail, guestCount: matches[0].guestCount,
+          } : {}),
+          notes: [matches[0].notes, data.notes].filter(Boolean).join(" | "),
         } });
         return NextResponse.json({ id: booking.id, blocksInventory: booking.blocksInventory }, { status: 201 });
       }

@@ -65,8 +65,10 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
     assert.equal(imported()?.paymentStatus, "PAID");
 
     payload = calendar();
-    assert.equal((await syncInboundFeed(feed.id)).released, 1);
-    assert.equal(imported()?.paymentStatus, "CANCELLED");
+    const missing = await syncInboundFeed(feed.id);
+    assert.equal(missing.released, 0);
+    assert.ok(missing.errors.some(error => error.includes("Retained missing event")));
+    assert.equal(imported()?.paymentStatus, "PAID");
     assert.equal(rows[0].paymentStatus, "PAID");
     assert.equal(rows[1].paymentStatus, "PAID");
 
@@ -84,9 +86,11 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
     assert.equal(rows.find(row => row.icalUid?.endsWith("second-uid"))?.paymentStatus, "PAID");
     const outbound = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[]).toString();
     assert.ok(!outbound.includes(imported()!.bookingNumber!));
-    assert.ok(outbound.includes("BLK-20260101-ABCD"));
-    assert.ok(outbound.includes(`DTSTART;VALUE=DATE:${day(start)}`));
-    assert.ok(outbound.includes(`DTEND;VALUE=DATE:${day(end)}`));
+    assert.ok(!outbound.includes("BLK-20260101-ABCD"));
+    const direct = buildOutboundCalendar("Room", "room", [{ id: "direct", bookingNumber: "SPH-20260101-ABCD", source: "DIRECT", paymentStatus: "PAID", blocksInventory: true, checkIn: start, checkOut: end }]).toString();
+    assert.ok(direct.includes("SPH-20260101-ABCD"));
+    assert.ok(direct.includes(`DTSTART;VALUE=DATE:${day(start)}`));
+    assert.ok(direct.includes(`DTEND;VALUE=DATE:${day(end)}`));
   } finally {
     globalThis.fetch = originalFetch;
     globalState.prisma = previous;
@@ -107,4 +111,24 @@ test("admin invoices accept historical stays and zero or partial payments, but r
   assert.equal(adminInvoiceSchema.safeParse({ ...invoice, depositAmount: 0 }).success, true);
   assert.equal(adminInvoiceSchema.safeParse({ ...invoice, totalAmount: 0, depositAmount: 0 }).success, true);
   assert.equal(adminInvoiceSchema.safeParse({ ...invoice, depositAmount: 3001 }).success, false);
+});
+
+test("lookup requires both credentials", async () => {
+ const { bookingLookupSchema } = await import("../src/lib/validations");
+ assert.equal(bookingLookupSchema.safeParse({ bookingNumber: "SPH-1234" }).success, false);
+ assert.equal(bookingLookupSchema.safeParse({ guestPhone: "9876543210" }).success, false);
+ assert.equal(bookingLookupSchema.safeParse({ bookingNumber: "SPH-1234", guestPhone: "9876543210" }).success, true);
+});
+
+test("outbound calendar excludes every unapproved inventory source and state", async () => {
+  const { buildOutboundCalendar } = await import("../src/lib/ical");
+  const base = { id: "test", bookingNumber: "SPH-20260101-TEST", checkIn: new Date("2030-01-01"), checkOut: new Date("2030-01-03"), source: "DIRECT", paymentStatus: "PAID", blocksInventory: true };
+  for (const change of [
+    { source: "ICAL_MMT" }, { source: "ICAL_AIRBNB" }, { source: "ICAL_BOOKING" },
+    { source: "MANUAL" }, { paymentStatus: "PENDING" }, { paymentStatus: "CANCELLED" },
+    { paymentStatus: "FAILED" }, { blocksInventory: false },
+  ]) {
+    const calendar = buildOutboundCalendar("Room", "room", [{ ...base, ...change }]).toString();
+    assert.ok(!calendar.includes(base.bookingNumber), JSON.stringify(change));
+  }
 });

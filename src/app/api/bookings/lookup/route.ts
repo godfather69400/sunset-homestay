@@ -9,15 +9,12 @@ import { normalizePhone, toDateKey, todayKeyIst } from "@/lib/utils";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Public — lets a guest pull up their own direct booking with their booking
-// ID, the phone number they booked with, or both. No admin session required.
-// If both are given they must agree, so a stranger who only knows one of the
-// two still can't pull up someone else's booking by guessing the other.
+// Private booking details require both booking reference and matching phone.
 export async function POST(request: Request) {
   const parsed = bookingLookupSchema.safeParse(await request.json());
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Enter your booking ID or the phone number you booked with." },
+      { error: "Enter both your booking ID and the phone number you booked with." },
       { status: 400 },
     );
   }

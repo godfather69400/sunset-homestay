@@ -1,0 +1,9 @@
+{
+  "dimensions": {
+    "viewport": 390,
+    "document": 390
+  },
+  "mobileMenuOpensAndCloses": true,
+  "roomLinkPreservesSearch": true,
+  "databaseConnected": false
+}

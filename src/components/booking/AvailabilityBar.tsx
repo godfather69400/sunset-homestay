@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DateRangePicker } from "@/components/booking/DateRangePicker";
+import { PROPERTY } from "@/lib/constants";
 
 type AvailabilityBarProps = { defaultCheckIn?: string; defaultCheckOut?: string; defaultGuests?: number; maxGuests: number };
 
@@ -20,8 +21,11 @@ export function AvailabilityBar({ defaultCheckIn, defaultCheckOut, defaultGuests
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/bookings/calendar", { signal: controller.signal })
-      .then(async res => { if (res.ok) setCalendar((await res.json()).dates); })
-      .catch(() => {});
+      .then(async res => {
+        if (res.ok) setCalendar((await res.json()).dates);
+        else setMessage("Online availability is being verified. Contact the owner to confirm your stay.");
+      })
+      .catch(() => { if (!controller.signal.aborted) setMessage("Availability could not be loaded. Contact the owner or try again."); });
     return () => controller.abort();
   }, []);
   const insufficient = Object.entries(calendar ?? {}).filter(([, day]) => day.capacity < guests).map(([date]) => date);
@@ -32,7 +36,8 @@ export function AvailabilityBar({ defaultCheckIn, defaultCheckOut, defaultGuests
     router.push(`/?checkIn=${checkIn}&checkOut=${checkOut}&guests=${guests}#rooms`);
   }
   return (
-    <section className="relative z-20 mx-auto -mt-10 w-[calc(100%-1.5rem)] max-w-5xl rounded-3xl border bg-card/95 p-4 shadow-soft backdrop-blur md:-mt-12 md:p-5">
+    <section id="find-stay" className="relative z-20 mx-auto -mt-10 w-[calc(100%-1.5rem)] max-w-5xl scroll-mt-8 rounded-3xl border bg-card/95 p-4 shadow-soft backdrop-blur md:-mt-12 md:p-6">
+      <p className="mb-4 font-serif text-2xl">A few days in the mountains?</p>
       <form className="grid gap-3 md:grid-cols-4" onSubmit={event => { event.preventDefault(); onCheck(); }}>
         <div className="md:col-span-2">
           <Label className="mb-1.5 block text-xs uppercase tracking-wide text-muted-foreground">Check-in / Check-out</Label>
@@ -45,7 +50,8 @@ export function AvailabilityBar({ defaultCheckIn, defaultCheckOut, defaultGuests
         <div className="flex items-end"><Button type="submit" disabled={maxGuests < 1} className="h-12 w-full">Check availability</Button></div>
       </form>
       {message && <p role="alert" className="mt-3 text-sm text-destructive">{message}</p>}
-      <p className="mt-3 text-xs text-muted-foreground">Choose your dates and group size to see available rooms, complete stay prices and room combinations.</p>
+      <p className="mt-3 text-xs text-muted-foreground">Choose dates and guests for complete stay prices. Daily calendar capacity can differ from rooms available throughout your stay.</p>
+      <a className="mt-2 inline-block text-sm text-primary underline underline-offset-4" href={`https://wa.me/${PROPERTY.phoneDigits}`}>Prefer to talk? Enquire on WhatsApp</a>
     </section>
   );
 }

@@ -127,8 +127,8 @@ export const bookingLookupSchema = z
     bookingNumber: bookingNumber?.trim() || undefined,
     guestPhone: guestPhone?.trim() || undefined,
   }))
-  .refine((data) => Boolean(data.bookingNumber) || Boolean(data.guestPhone), {
-    message: "Enter your booking ID or the phone number you booked with.",
+  .refine((data) => Boolean(data.bookingNumber) && Boolean(data.guestPhone), {
+    message: "Enter both your booking ID and the phone number you booked with.",
   });
 
 // Cancelling is destructive, so it always requires the exact booking ID that

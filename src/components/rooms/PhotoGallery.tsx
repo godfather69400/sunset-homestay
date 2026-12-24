@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Expand } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /**
@@ -64,6 +64,8 @@ function Lightbox({
           touchStartX.current = null;
         }}
       >
+        <DialogTitle className="sr-only">{alt} photo gallery</DialogTitle>
+        <DialogDescription className="sr-only">Photo {index + 1} of {images.length}. Use the arrow buttons to browse.</DialogDescription>
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl sm:aspect-[16/10]">
           <Image
             src={images[index]}
