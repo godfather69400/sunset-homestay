@@ -93,8 +93,14 @@ export function OperatingModePanel({ onModeChange }: {
         <div>
           <h2 id="operating-mode-heading" className="font-serif text-2xl">Website operating mode</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {status?.mode === "LIVE" && "Guests can book online. Connected calendars are synchronized."}
-            {status?.mode === "ENQUIRY_ONLY" && "Guests can browse and check dates, but must contact you to book. Calendar sync continues."}
+            {status?.mode === "LIVE" && (status.feeds.length === 0
+              ? "Guests can book online. No external calendars are connected."
+              : status.feedsReady
+                ? "Guests can book online. Connected calendars are synchronized."
+                : "Guests can book online, but calendar feeds are unhealthy or stale; inventory may be out of date. Switch to Enquiry only until sync recovers.")}
+            {status?.mode === "ENQUIRY_ONLY" && (status.feedsReady
+              ? "Guests can browse and check dates, but must contact you to book. Calendar sync continues."
+              : "Guests can browse and enquire, but calendar feeds are unhealthy or stale. Resolve the warnings before returning to Live.")}
             {status?.mode === "SHOWCASE" && "Online bookings and inbound calendar sync are paused. Saved iCalendar snapshots remain available."}
             {!status && "Loading the saved mode…"}
           </p>
@@ -123,7 +129,11 @@ export function OperatingModePanel({ onModeChange }: {
                 ? "No external calendar feeds are configured; this site cannot detect bookings missing from an unconnected channel."
                 : status.feedsReady
                   ? "Connected calendar feeds are current and have no unresolved warnings."
-                  : "Returning to Live will be blocked until connected calendars synchronize successfully and warnings are resolved."}
+                  : status.mode === "LIVE"
+                    ? "Live bookings are still enabled while calendar feeds are unhealthy or stale. Switch to Enquiry only to stop new online bookings until feeds recover."
+                    : status.mode === "SHOWCASE"
+                      ? "Calendar synchronization is paused in Showcase. Reconcile feeds after sync resumes before returning to Live."
+                      : "Returning to Live will be blocked until connected calendars synchronize successfully and warnings are resolved."}
           </p>
           {status.mode === "SHOWCASE" && (
             <p className="text-muted-foreground">
