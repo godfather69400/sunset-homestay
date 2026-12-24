@@ -11,6 +11,12 @@ import { getDepositPercent } from "@/lib/settings";
 import { notifyFailure } from "@/lib/alerts";
 import { allocateGuests } from "@/lib/room-allocation";
 import { CALENDAR_UNAVAILABLE, feedsReady } from "@/lib/calendar-health";
+import {
+  acceptsOnlineBookings,
+  acquireOperatingModeLock,
+  getWebsiteMode,
+  modeNotice,
+} from "@/lib/operating-mode";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,12 +29,18 @@ export async function POST(request: Request) {
   const ids = input.roomIds ?? [input.roomId!];
   if (new Set(ids).size !== ids.length) return NextResponse.json({ error: "Choose distinct rooms." }, { status: 400 });
   try {
+    const mode = await getWebsiteMode();
+    if (!acceptsOnlineBookings(mode)) {
+      return NextResponse.json({ error: modeNotice(mode), mode }, { status: 503 });
+    }
     const { checkIn, checkOut } = parseStayDates(input.checkIn, input.checkOut);
     await Promise.all(ids.map(id => refreshStaleCalendars(id)));
     const depositPercent = await getDepositPercent();
     const razorpay = getRazorpay();
     const ref = generateBookingNumber();
     const reserved = await withRoomLocks(ids, async tx => {
+      await acquireOperatingModeLock(tx);
+      if (!acceptsOnlineBookings(await getWebsiteMode(tx))) return "MODE_PAUSED" as const;
       const feeds = await tx.icalFeed.findMany({ where: { roomId: { in: ids } } });
       if (!feedsReady(feeds)) return "CALENDAR_UNAVAILABLE" as const;
       const rooms = await tx.room.findMany({
@@ -58,6 +70,9 @@ export async function POST(request: Request) {
       }
       return { bookings, rooms, options };
     });
+    if (reserved === "MODE_PAUSED") {
+      return NextResponse.json({ error: "Online bookings were paused. Please contact the owner.", mode: await getWebsiteMode() }, { status: 503 });
+    }
     if (reserved === "CALENDAR_UNAVAILABLE") return NextResponse.json({ error: CALENDAR_UNAVAILABLE }, { status: 503 });
     if (!reserved) return NextResponse.json({ error: "The selected rooms are unavailable or cannot accommodate your group. Please check availability again." }, { status: 409 });
     const bookingIds = reserved.bookings.map(row => row.id);

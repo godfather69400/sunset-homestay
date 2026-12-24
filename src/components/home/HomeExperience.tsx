@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { formatInr } from "@/lib/utils";
 import type { RoomOption, RoomAllocation } from "@/lib/room-allocation";
 import { PROPERTY } from "@/lib/constants";
+import type { WebsiteOperatingMode } from "@/lib/operating-mode";
 
 const AMENITY_ICONS = [
   { icon: Wifi, label: "High-speed Wi-Fi" },
@@ -26,11 +27,13 @@ export function HomeExperience({
   checkIn,
   checkOut,
   guests,
+  websiteMode,
 }: {
   rooms: PublicRoom[];
   checkIn?: string;
   checkOut?: string;
   guests?: number;
+  websiteMode: WebsiteOperatingMode | null;
 }) {
   const [selected, setSelected] = useState<PublicRoom[]>([]);
   const [availability, setAvailability] = useState<{ results: RoomOption[]; combinations: { rooms: RoomAllocation[]; totalAmount: number; capacity: number }[]; availableCapacity: number } | null>(null);
@@ -69,6 +72,9 @@ export function HomeExperience({
           <p className="mt-3 text-muted-foreground">
             Photos are from this house — the sunset balcony, forest sit-outs and family terrace in Vill Kotli. Rates move for weekends and paragliding weeks.
           </p>
+          {websiteMode === "ENQUIRY_ONLY" && <p role="status" className="mt-3 text-sm text-primary">Online bookings are paused. Contact the owner to confirm dates.</p>}
+          {websiteMode === "SHOWCASE" && <p role="status" className="mt-3 text-sm text-primary">Online bookings and calendar synchronization are paused. Contact the owner.</p>}
+          {!websiteMode && <p role="alert" className="mt-3 text-sm text-destructive">Booking status is unavailable. Contact the owner before making plans.</p>}
         </div>
         {checkIn && checkOut && <div className="mb-6 rounded-2xl border bg-card p-5" aria-live="polite">
           <h3 className="font-serif text-2xl">Availability for {guests} guests</h3>
@@ -85,7 +91,13 @@ export function HomeExperience({
                     {index === 0 && <p className="text-xs font-semibold text-primary">Recommended</p>}
                     <p className="font-medium">{option.rooms.length} room{option.rooms.length > 1 ? "s" : ""} &middot; {formatInr(option.totalAmount)} total</p>
                     <ul className="my-2 text-sm text-muted-foreground">{option.rooms.map(item => <li key={item.roomId}>{rooms.find(room => room.id === item.roomId)?.name ?? item.roomId} &middot; {item.guests} guest{item.guests > 1 ? "s" : ""}</li>)}</ul>
-                    <Button className="w-full" disabled={selectedRooms.length !== option.rooms.length} onClick={() => setSelected(selectedRooms)}>Book {option.rooms.length === 1 ? "this room" : "these rooms"}</Button>
+                    {websiteMode === "LIVE" ? (
+                      <Button className="w-full" disabled={selectedRooms.length !== option.rooms.length} onClick={() => setSelected(selectedRooms)}>Book {option.rooms.length === 1 ? "this room" : "these rooms"}</Button>
+                    ) : websiteMode ? (
+                      <Button className="w-full" asChild><a href={`https://wa.me/${PROPERTY.phoneDigits}`}>Ask owner to book</a></Button>
+                    ) : (
+                      <Button className="w-full" disabled>Booking status unavailable</Button>
+                    )}
                   </div>;
                 })}
               </div>
@@ -95,7 +107,7 @@ export function HomeExperience({
         {rooms.length === 0 && <p className="rounded-xl border p-4">No rooms are currently available to book online. Please contact the homestay.</p>}
         <div className="grid gap-6 md:grid-cols-2">
           {sorted.map((room) => (
-            <RoomCard key={room.id} room={room} availability={availability?.results.find(result => result.roomId === room.id)} requestedGuests={guests} checkIn={checkIn} checkOut={checkOut} checking={checking || Boolean(error)} onBook={room => setSelected([room])} />
+            <RoomCard key={room.id} room={room} availability={availability?.results.find(result => result.roomId === room.id)} requestedGuests={guests} checkIn={checkIn} checkOut={checkOut} checking={checking || Boolean(error)} onBook={room => setSelected([room])} websiteMode={websiteMode} />
           ))}
         </div>
       </section>

@@ -22,6 +22,7 @@ import { allocateGuests } from "@/lib/room-allocation";
 import { splitDeposit } from "@/lib/pricing";
 import { PROPERTY } from "@/lib/constants";
 import type { PublicRoom } from "@/lib/rooms";
+import type { WebsiteOperatingMode } from "@/lib/operating-mode";
 
 const guestSchema = z.object({
   guestName: z.string().min(2, "Please enter your name"),
@@ -93,6 +94,7 @@ export function BookingModal({
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [depositPercent, setDepositPercent] = useState(100);
+  const [websiteMode, setWebsiteMode] = useState<WebsiteOperatingMode | null>(null);
   const [cancellationPolicy, setCancellationPolicy] = useState<{
     freeCancellationDays: number;
     cancellationFeePercent: number;
@@ -100,8 +102,14 @@ export function BookingModal({
 
   useEffect(() => {
     fetch("/api/settings")
-      .then((res) => res.json())
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Booking status unavailable");
+        return res.json();
+      })
       .then((data) => {
+        if (data.websiteMode === "LIVE" || data.websiteMode === "ENQUIRY_ONLY" || data.websiteMode === "SHOWCASE") {
+          setWebsiteMode(data.websiteMode);
+        }
         if (typeof data.depositPercent === "number") setDepositPercent(data.depositPercent);
         if (typeof data.freeCancellationDays === "number" && typeof data.cancellationFeePercent === "number") {
           setCancellationPolicy({
@@ -181,11 +189,17 @@ export function BookingModal({
 
   const deposit = quote ? quote.roomTotals.reduce((sum, total) => sum + splitDeposit(total, depositPercent).depositAmount, 0) : 0;
   const canPay = useMemo(
-    () => Boolean(room && checkIn && checkOut && available && quote && quote.nights > 0),
-    [room, checkIn, checkOut, available, quote],
+    () => Boolean(websiteMode === "LIVE" && room && checkIn && checkOut && available && quote && quote.nights > 0),
+    [websiteMode, room, checkIn, checkOut, available, quote],
   );
 
   async function onSubmit(values: GuestForm) {
+    if (websiteMode !== "LIVE") {
+      toast.error(websiteMode
+        ? "Online booking is paused. Please contact the owner."
+        : "Booking status is unavailable. Please contact the owner.");
+      return;
+    }
     if (!room || !checkIn || !checkOut || !canPay || checking || submitting) return;
     if (room.id.startsWith("fallback-")) {
       toast.error("Live booking is temporarily unavailable. Please contact the homestay.");
@@ -274,7 +288,9 @@ export function BookingModal({
         <DialogHeader>
           <DialogTitle>Book {selectedRooms.length > 1 ? `${selectedRooms.length} rooms` : room?.name ?? "your stay"}</DialogTitle>
           <DialogDescription>
-            Review available rooms, stay dates and the total before paying securely with UPI or card.
+            {websiteMode === "ENQUIRY_ONLY" || websiteMode === "SHOWCASE"
+              ? "Online booking is paused. Please contact the owner to confirm your stay."
+              : "Review available rooms, stay dates and the total before paying securely with UPI or card."}
           </DialogDescription>
         </DialogHeader>
 
@@ -381,7 +397,9 @@ export function BookingModal({
 
           <Button type="submit" className="w-full" disabled={!canPay || checking || submitting}>
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {depositPercent < 100 && quote
+            {websiteMode !== "LIVE"
+              ? "Online booking paused"
+              : depositPercent < 100 && quote
               ? `Pay ${formatInr(deposit)} now`
               : "Pay with UPI / Cards"}
           </Button>

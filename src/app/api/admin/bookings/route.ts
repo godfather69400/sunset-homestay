@@ -6,6 +6,8 @@ import { refreshStaleCalendars } from "@/lib/ical";
 import { findRoomConflict, withRoomLock, withRoomLocks } from "@/lib/inventory";
 import { reservationWhere, summarizeReservation } from "@/lib/reservation";
 import { generateBookingNumber, normalizePhone, parseDateKey, toDateKey } from "@/lib/utils";
+import { recordCalendarOperation } from "@/lib/calendar-operations";
+import { acquireOperatingModeLock } from "@/lib/operating-mode";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,18 +105,41 @@ export async function PATCH(request: Request) {
     try {
       await refreshStaleCalendars(existing.roomId);
       const reserved = await withRoomLock(existing.roomId, async tx => {
+        await acquireOperatingModeLock(tx);
         const current = await tx.booking.findUniqueOrThrow({ where: { id } });
         if (!current.invoiceIssuedAt || current.source !== "MANUAL" || current.paymentStatus !== "PAID") throw new InvoiceConflict("Only an active manual invoice can reserve dates.");
         if (current.blocksInventory) return current;
         const room = await tx.room.findUnique({ where: { id: current.roomId } });
         if (!room?.isActive || current.guestCount > room.maxGuests) throw new InvoiceConflict("Room unavailable or guest capacity exceeded.");
-        if (data.replaceManualBlocks) await tx.booking.updateMany({ where: {
-          roomId: current.roomId, source: "MANUAL", paymentStatus: "PAID", blocksInventory: true, totalAmount: 0, invoiceIssuedAt: null,
-          checkIn: { gte: current.checkIn }, checkOut: { lte: current.checkOut },
-        }, data: { paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "ADMIN" } });
+        if (data.replaceManualBlocks) {
+          const replacedBlocks = await tx.booking.findMany({ where: {
+            roomId: current.roomId, source: "MANUAL", paymentStatus: "PAID", blocksInventory: true, totalAmount: 0, invoiceIssuedAt: null,
+            checkIn: { gte: current.checkIn }, checkOut: { lte: current.checkOut },
+          } });
+          for (const block of replacedBlocks) {
+            await recordCalendarOperation(tx, {
+              roomId: block.roomId,
+              checkIn: block.checkIn,
+              checkOut: block.checkOut,
+              action: "UNBLOCKED",
+              origin: "OWNER_BLOCK",
+            });
+          }
+          await tx.booking.updateMany({ where: {
+            id: { in: replacedBlocks.map(block => block.id) },
+          }, data: { paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "ADMIN" } });
+        }
         const conflict = await findRoomConflict(tx, current.roomId, current.checkIn, current.checkOut, current.id);
         if (conflict) throw new InvoiceConflict(`Dates overlap booking ${conflict.bookingNumber}. Invoice is saved; the calendar has not been blocked.`);
-        return tx.booking.update({ where: { id }, data: { blocksInventory: true } });
+        const blocked = await tx.booking.update({ where: { id }, data: { blocksInventory: true } });
+        await recordCalendarOperation(tx, {
+          roomId: current.roomId,
+          checkIn: current.checkIn,
+          checkOut: current.checkOut,
+          action: "BLOCKED",
+          origin: "OWNER_BLOCK",
+        });
+        return blocked;
       });
       return NextResponse.json({ ok: true, booking: reserved });
     } catch (error) {
@@ -123,6 +148,7 @@ export async function PATCH(request: Request) {
     }
   }
   const booking = await withRoomLocks(members.map(member => member.roomId), async (tx) => {
+    await acquireOperatingModeLock(tx);
     const current = await tx.booking.findUniqueOrThrow({ where: { id } });
     if (current.source.startsWith("ICAL_")) return null;
     if (current.invoiceIssuedAt && data.paymentStatus === "PENDING") return null;
@@ -152,6 +178,38 @@ export async function PATCH(request: Request) {
       // Owner cancellation has historically been a manual refund operation.
       // Flag the captured payment for review without initiating a second refund.
       if (summary.depositAmount > 0 && !summary.refundStatus) await tx.booking.update({ where: { id: summary.id }, data: { refundStatus: "MANUAL" } });
+    }
+    if (data.paymentStatus === "CANCELLED") {
+      const affected = current.groupRef
+        ? await tx.booking.findMany({ where: reservationWhere(current) })
+        : [current];
+      for (const row of affected) {
+        if (row.paymentStatus === "PAID" && row.blocksInventory) {
+          await recordCalendarOperation(tx, {
+            roomId: row.roomId,
+            checkIn: row.checkIn,
+            checkOut: row.checkOut,
+            action: "UNBLOCKED",
+            origin: row.source === "MANUAL" ? "OWNER_BLOCK" : "OWNER_CANCELLATION",
+          });
+        }
+      }
+    }
+    if (data.paymentStatus === "PAID" && current.paymentStatus !== "PAID") {
+      const affected = current.groupRef
+        ? await tx.booking.findMany({ where: reservationWhere(current) })
+        : [current];
+      for (const row of affected) {
+        if (row.paymentStatus !== "PAID" && row.blocksInventory) {
+          await recordCalendarOperation(tx, {
+            roomId: row.roomId,
+            checkIn: row.checkIn,
+            checkOut: row.checkOut,
+            action: "BLOCKED",
+            origin: row.source === "MANUAL" ? "OWNER_BLOCK" : "WEBSITE_BOOKING",
+          });
+        }
+      }
     }
     if (data.paymentStatus && current.groupRef) {
       await tx.booking.updateMany({ where: reservationWhere(current), data: { paymentStatus: data.paymentStatus, cancelledAt: data.paymentStatus === "CANCELLED" ? new Date() : null, cancelledBy: data.paymentStatus === "CANCELLED" ? "ADMIN" : null } });

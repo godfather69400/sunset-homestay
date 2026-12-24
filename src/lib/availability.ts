@@ -1,11 +1,12 @@
 import { Booking, PaymentStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 import { addDays, eachNight, parseDateKey, startOfDay, toDateKey, todayKeyIst } from "./utils";
+import { pendingCheckoutCutoff } from "./checkout-holds";
 
 const BLOCKING_STATUSES: PaymentStatus[] = ["PAID", "PENDING"];
 
 export async function expireStalePendingBookings() {
-  const cutoff = new Date(Date.now() - 20 * 60 * 1000);
+  const cutoff = pendingCheckoutCutoff();
   await prisma.booking.updateMany({
     where: {
       paymentStatus: "PENDING",

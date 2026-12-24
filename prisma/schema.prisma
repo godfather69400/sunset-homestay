@@ -29,6 +29,33 @@ enum OtaName {
   AIRBNB
 }
 
+enum WebsiteMode {
+  LIVE
+  ENQUIRY_ONLY
+  SHOWCASE
+}
+
+enum CalendarExportChannel {
+  ALL
+  MMT
+  AIRBNB
+  BOOKING_COM
+}
+
+enum CalendarLogAction {
+  BLOCKED
+  UNBLOCKED
+}
+
+enum CalendarLogOrigin {
+  WEBSITE_BOOKING
+  OWNER_BLOCK
+  OWNER_CANCELLATION
+  GUEST_CANCELLATION
+  OTA_SYNC
+  OTA_CANCELLATION
+}
+
 model Room {
   id           String          @id @default(cuid())
   name         String
@@ -54,6 +81,8 @@ model Room {
   bookings     Booking[]
   priceOverrides PriceOverride[]
   icalFeeds    IcalFeed[]
+  icalSnapshots IcalSnapshot[]
+  calendarOperationLogs CalendarOperationLog[]
 }
 
 model Booking {
@@ -127,9 +156,35 @@ model IcalFeed {
   @@unique([roomId, otaName])
 }
 
+model IcalSnapshot {
+  roomId    String
+  room      Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  channel   CalendarExportChannel @default(ALL)
+  content   String               @db.Text
+  updatedAt DateTime             @updatedAt
+
+  @@id([roomId, channel])
+}
+
+model CalendarOperationLog {
+  id        String               @id @default(cuid())
+  roomId    String
+  room      Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  stayDate  DateTime             @db.Date
+  action    CalendarLogAction
+  origin    CalendarLogOrigin
+  sourceOta OtaName?
+  destination CalendarExportChannel?
+  occurredAt DateTime            @default(now())
+
+  @@index([stayDate, occurredAt])
+  @@index([roomId, stayDate])
+}
+
 // Singleton row (id = "singleton") holding site-wide owner-editable settings.
 model SiteSetting {
   id             String   @id @default("singleton")
+  websiteMode    WebsiteMode @default(LIVE)
   depositPercent Int      @default(100)
   // Cancellation policy the owner controls from the admin panel: guests get a
   // full refund if they cancel at least `freeCancellationDays` before

@@ -7,7 +7,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsx --test tests/ical-sync.test.ts tests/room-allocation.test.ts tests/calendar-safety.test.ts",
+    "test": "tsx --test tests/ical-sync.test.ts tests/room-allocation.test.ts tests/calendar-safety.test.ts tests/operating-mode.test.ts tests/calendar-operations.test.ts",
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate deploy",

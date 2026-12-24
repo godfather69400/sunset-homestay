@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { syncAllInboundFeeds } from "@/lib/ical";
+import { getWebsiteMode, pausesCalendarSync } from "@/lib/operating-mode";
+import { purgePastCalendarOperations } from "@/lib/calendar-operations";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +24,11 @@ export async function GET(request: Request) {
   }
 
   try {
+    await purgePastCalendarOperations();
+    const mode = await getWebsiteMode();
+    if (pausesCalendarSync(mode)) {
+      return NextResponse.json({ ok: true, paused: true, mode });
+    }
     const results = await syncAllInboundFeeds();
     return NextResponse.json({ ok: true, syncedAt: new Date().toISOString(), results });
   } catch (error) {

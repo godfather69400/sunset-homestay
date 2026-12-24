@@ -9,14 +9,25 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
   const end = addDays(start, 2);
   const nextStart = addDays(start, 5);
   const nextEnd = addDays(nextStart, 2);
+  let websiteMode = "LIVE";
   const day = (date: Date) => toDateKey(date).replace(/-/g, "");
   const feed = { id: "feed", roomId: "room", otaName: "MMT", importUrl: "https://ota.example/calendar", updatedAt: new Date(), lastError: `Room: same-uid overlaps BLK-20260101-ABCD (${toDateKey(start)} to ${toDateKey(end)})` as string | null, room: { name: "Room" } };
   const rows: Partial<Booking>[] = [
-    { id: "manual", roomId: "room", source: "MANUAL", bookingNumber: "BLK-20260101-ABCD", paymentStatus: "PAID", checkIn: start, checkOut: end },
-    { id: "airbnb", roomId: "room", source: "ICAL_AIRBNB", bookingNumber: "AIR-20260101-ABCD", paymentStatus: "PAID", icalUid: "same-uid", checkIn: addDays(start, 21), checkOut: addDays(start, 22) },
+    { id: "manual", roomId: "room", source: "MANUAL", bookingNumber: "BLK-20260101-ABCD", paymentStatus: "PAID", blocksInventory: true, checkIn: start, checkOut: end },
+    { id: "airbnb", roomId: "room", source: "ICAL_AIRBNB", bookingNumber: "AIR-20260101-ABCD", paymentStatus: "PAID", blocksInventory: true, icalUid: "same-uid", checkIn: addDays(start, 21), checkOut: addDays(start, 22) },
   ];
+  const operationLogs: Record<string, unknown>[] = [];
   const transaction = {
     $queryRaw: async () => [],
+    calendarOperationLog: {
+      createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
+        operationLogs.push(...data);
+        return { count: data.length };
+      },
+    },
+    siteSetting: {
+      findUnique: async () => ({ websiteMode }),
+    },
     icalFeed: {
       findUnique: async () => ({ ...feed }),
       update: async ({ data }: { data: Partial<typeof feed> }) => Object.assign(feed, data, { updatedAt: new Date(feed.updatedAt.getTime() + 1) }),
@@ -28,7 +39,7 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
         rows.find(row => row.roomId === where.roomId && row.id !== where.id?.not && row.paymentStatus === "PAID" && row.checkIn! < where.checkIn.lt && row.checkOut! > where.checkOut.gt),
       update: async ({ where, data }: { where: { id: string }; data: Partial<Booking> }) => Object.assign(rows.find(row => row.id === where.id)!, data),
       create: async ({ data }: { data: Partial<Booking> }) => {
-        const row = { ...data, id: String(rows.length) };
+        const row = { blocksInventory: true, ...data, id: String(rows.length) };
         rows.push(row);
         return row;
       },
@@ -38,8 +49,9 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
   const previous = globalState.prisma;
   globalState.prisma = { ...transaction, $transaction: async (action: (tx: typeof transaction) => unknown) => action(transaction) } as unknown as PrismaClient;
   const originalFetch = globalThis.fetch;
+  let fetchCount = 0;
   let payload = "";
-  globalThis.fetch = async () => new Response(payload);
+  globalThis.fetch = async () => { fetchCount++; return new Response(payload); };
   const event = (uid: string, from: Date, to: Date, status = "CONFIRMED") => [
     "BEGIN:VEVENT", "UID:" + uid, "DTSTART;VALUE=DATE:" + day(from), "DTEND;VALUE=DATE:" + day(to), "STATUS:" + status, "END:VEVENT",
   ].join("\r\n");
@@ -64,10 +76,12 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
     await assert.rejects(syncInboundFeed(feed.id));
     assert.equal(imported()?.paymentStatus, "PAID");
 
+    const logsBeforeMissingEvent = operationLogs.length;
     payload = calendar();
     const missing = await syncInboundFeed(feed.id);
     assert.equal(missing.released, 0);
     assert.ok(missing.errors.some(error => error.includes("Retained missing event")));
+    assert.equal(operationLogs.length, logsBeforeMissingEvent);
     assert.equal(imported()?.paymentStatus, "PAID");
     assert.equal(rows[0].paymentStatus, "PAID");
     assert.equal(rows[1].paymentStatus, "PAID");
@@ -77,6 +91,9 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
     assert.equal(imported()?.id, originalId);
     assert.equal(imported()?.paymentStatus, "PAID");
     assert.equal(imported()?.cancelledAt, null);
+    const logsBeforeUnchangedSync = operationLogs.length;
+    await syncInboundFeed(feed.id);
+    assert.equal(operationLogs.length, logsBeforeUnchangedSync);
 
     payload = calendar(event("same-uid", nextStart, nextEnd), event("second-uid", addDays(nextEnd, 1), addDays(nextEnd, 2)));
     await syncInboundFeed(feed.id);
@@ -84,13 +101,24 @@ test("OTA snapshots reconcile cancellations, changes, reflected blocks and indep
     assert.equal((await syncInboundFeed(feed.id)).released, 1);
     assert.equal(imported()?.paymentStatus, "CANCELLED");
     assert.equal(rows.find(row => row.icalUid?.endsWith("second-uid"))?.paymentStatus, "PAID");
-    const outbound = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[]).toString();
-    assert.ok(!outbound.includes(imported()!.bookingNumber!));
-    assert.ok(!outbound.includes("BLK-20260101-ABCD"));
+    assert.ok(operationLogs.some(operation => operation.action === "UNBLOCKED" && operation.origin === "OTA_CANCELLATION"));
+    assert.ok(operationLogs.filter(operation => operation.origin === "OTA_CANCELLATION").every(operation => operation.sourceOta === "MMT" && operation.destination !== "MMT"));
+    const activeMmtBooking = rows.find(row => row.source === "ICAL_MMT" && row.icalUid?.endsWith("second-uid"))!;
+    const mmtExport = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[], "MMT").toString();
+    assert.ok(!mmtExport.includes(activeMmtBooking.bookingNumber!));
+    assert.ok(mmtExport.includes("BLK-20260101-ABCD"));
+    assert.ok(mmtExport.includes("AIR-20260101-ABCD"));
+    const genericExport = buildOutboundCalendar("Room", "room", rows.filter(row => row.paymentStatus === "PAID") as Booking[]).toString();
+    assert.ok(genericExport.includes(activeMmtBooking.bookingNumber!), activeMmtBooking.bookingNumber);
     const direct = buildOutboundCalendar("Room", "room", [{ id: "direct", bookingNumber: "SPH-20260101-ABCD", source: "DIRECT", paymentStatus: "PAID", blocksInventory: true, checkIn: start, checkOut: end }]).toString();
     assert.ok(direct.includes("SPH-20260101-ABCD"));
     assert.ok(direct.includes(`DTSTART;VALUE=DATE:${day(start)}`));
     assert.ok(direct.includes(`DTEND;VALUE=DATE:${day(end)}`));
+    websiteMode = "SHOWCASE";
+    const fetchesBeforePause = fetchCount;
+    const paused = await syncInboundFeed(feed.id);
+    assert.equal(paused.skipped, 1);
+    assert.equal(fetchCount, fetchesBeforePause);
   } finally {
     globalThis.fetch = originalFetch;
     globalState.prisma = previous;
@@ -120,15 +148,29 @@ test("lookup requires both credentials", async () => {
  assert.equal(bookingLookupSchema.safeParse({ bookingNumber: "SPH-1234", guestPhone: "9876543210" }).success, true);
 });
 
-test("outbound calendar excludes every unapproved inventory source and state", async () => {
+test("outbound calendars include safe inventory blocks and exclude each channel's own imported reservations", async () => {
   const { buildOutboundCalendar } = await import("../src/lib/ical");
   const base = { id: "test", bookingNumber: "SPH-20260101-TEST", checkIn: new Date("2030-01-01"), checkOut: new Date("2030-01-03"), source: "DIRECT", paymentStatus: "PAID", blocksInventory: true };
   for (const change of [
-    { source: "ICAL_MMT" }, { source: "ICAL_AIRBNB" }, { source: "ICAL_BOOKING" },
-    { source: "MANUAL" }, { paymentStatus: "PENDING" }, { paymentStatus: "CANCELLED" },
+    { paymentStatus: "PENDING" }, { paymentStatus: "CANCELLED" },
     { paymentStatus: "FAILED" }, { blocksInventory: false },
   ]) {
     const calendar = buildOutboundCalendar("Room", "room", [{ ...base, ...change }]).toString();
     assert.ok(!calendar.includes(base.bookingNumber), JSON.stringify(change));
+  }
+  for (const [source, channel] of [
+    ["DIRECT", "MMT"],
+    ["MANUAL", "AIRBNB"],
+    ["ICAL_MMT", "MMT"],
+    ["ICAL_AIRBNB", "AIRBNB"],
+    ["ICAL_BOOKING", "BOOKING_COM"],
+  ] as const) {
+    const bookingNumber = `${source}-20300101-TEST`;
+    const booking = { ...base, bookingNumber, source };
+    const generic = buildOutboundCalendar("Room", "room", [booking]).toString();
+    assert.ok(generic.includes(bookingNumber));
+    const ownChannel = buildOutboundCalendar("Room", "room", [booking], channel).toString();
+    if (source.startsWith("ICAL_")) assert.ok(!ownChannel.includes(bookingNumber));
+    else assert.ok(ownChannel.includes(bookingNumber));
   }
 });

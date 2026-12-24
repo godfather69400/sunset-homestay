@@ -6,6 +6,7 @@ import { roomCombinations } from "@/lib/room-allocation";
 import { quoteStay } from "@/lib/pricing";
 import { availabilityQuerySchema } from "@/lib/validations";
 import { CALENDAR_UNAVAILABLE, feedsReady } from "@/lib/calendar-health";
+import { allowsAvailabilitySearch, getWebsiteMode, modeNotice } from "@/lib/operating-mode";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -13,6 +14,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
+    const mode = await getWebsiteMode();
+    if (!allowsAvailabilitySearch(mode)) {
+      return NextResponse.json({ error: modeNotice(mode), mode }, { status: 503 });
+    }
     const { searchParams } = new URL(request.url);
     const parsed = availabilityQuerySchema.safeParse({
       checkIn: searchParams.get("checkIn"),
@@ -68,7 +73,7 @@ export async function GET(request: Request) {
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Availability check failed" },
-      { status: 400 },
+      { status: 503 },
     );
   }
 }

@@ -5,10 +5,12 @@ import {
   DEFAULT_HOW_TO_REACH,
   DEFAULT_NEARBY_PLACES,
 } from "./content";
+import type { WebsiteOperatingMode } from "./operating-mode";
 
 const SETTINGS_ID = "singleton";
 
 export type SiteSettings = {
+  websiteMode: WebsiteOperatingMode;
   depositPercent: number;
   freeCancellationDays: number;
   cancellationFeePercent: number;
@@ -19,6 +21,7 @@ export type SiteSettings = {
 };
 
 const DEFAULT_SETTINGS: SiteSettings = {
+  websiteMode: "LIVE",
   depositPercent: 100,
   freeCancellationDays: 3,
   cancellationFeePercent: 25,
@@ -29,6 +32,7 @@ const DEFAULT_SETTINGS: SiteSettings = {
 };
 
 function withContentDefaults(setting: {
+  websiteMode: WebsiteOperatingMode;
   depositPercent: number;
   freeCancellationDays: number;
   cancellationFeePercent: number;
@@ -38,6 +42,7 @@ function withContentDefaults(setting: {
   nearbyPlaces: string[];
 }): SiteSettings {
   return {
+    websiteMode: setting.websiteMode,
     depositPercent: setting.depositPercent,
     freeCancellationDays: setting.freeCancellationDays,
     cancellationFeePercent: setting.cancellationFeePercent,

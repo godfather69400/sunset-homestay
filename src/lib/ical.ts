@@ -1,10 +1,12 @@
 import ical, { ICalCalendar } from "ical-generator";
 import icalParser from "node-ical";
-import { BookingSource, OtaName } from "@prisma/client";
+import { BookingSource, CalendarExportChannel, OtaName, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { PROPERTY } from "./constants";
 import { addDays, startOfDay, toDateKey, todayKeyIst, parseDateKey } from "./utils";
 import { findRoomConflict, withRoomLock } from "./inventory";
+import { acquireOperatingModeLock, getWebsiteMode, pausesCalendarSync } from "./operating-mode";
+import { recordCalendarDateChanges, recordCalendarOperation } from "./calendar-operations";
 import { createHash } from "crypto";
 import { notifyFailure } from "./alerts";
 
@@ -91,6 +93,7 @@ export function buildOutboundCalendar(
   roomName: string,
   roomId: string,
   bookings: { id: string; bookingNumber: string; checkIn: Date; checkOut: Date; source: string; paymentStatus?: string; blocksInventory?: boolean }[],
+  channel: CalendarExportChannel = "ALL",
 ): ICalCalendar {
   const calendar = ical({
     name: `${PROPERTY.name} — ${roomName}`,
@@ -101,8 +104,8 @@ export function buildOutboundCalendar(
   });
 
   for (const booking of bookings) {
-    // Manual publication requires explicit consent, which is not yet modeled.
-    if (booking.source !== "DIRECT" || booking.paymentStatus !== "PAID" || booking.blocksInventory !== true) continue;
+    if (booking.paymentStatus !== "PAID" || booking.blocksInventory !== true) continue;
+    if (channel !== "ALL" && booking.source === otaToSource(channel)) continue;
     try {
       const { checkIn, checkOut } = normalizeStayWindow(booking.checkIn, booking.checkOut);
       calendar.createEvent({
@@ -111,7 +114,7 @@ export function buildOutboundCalendar(
         end: checkOut,
         allDay: true,
         summary: "Reserved — Sunset Point Homestay",
-        description: `Direct booking calendar block (${booking.source}). Booking ${booking.bookingNumber}.`,
+        description: `Calendar block managed by Sunset Point (${booking.source}). Booking ${booking.bookingNumber}.`,
         location: PROPERTY.address,
         url: SITE_URL,
       });
@@ -121,6 +124,45 @@ export function buildOutboundCalendar(
   }
 
   return calendar;
+}
+
+export async function refreshOutboundSnapshots(tx: Prisma.TransactionClient, roomIds: string[]) {
+  const ids = Array.from(new Set(roomIds));
+  if (!ids.length || pausesCalendarSync(await getWebsiteMode(tx))) return;
+
+  const rooms = await tx.room.findMany({
+    where: { id: { in: ids } },
+    include: {
+      bookings: {
+        where: {
+          blocksInventory: true,
+          paymentStatus: "PAID",
+          checkOut: { gt: new Date() },
+        },
+        select: {
+          id: true,
+          bookingNumber: true,
+          checkIn: true,
+          checkOut: true,
+          source: true,
+          paymentStatus: true,
+          blocksInventory: true,
+        },
+        orderBy: { checkIn: "asc" },
+      },
+    },
+  });
+  const channels: CalendarExportChannel[] = ["ALL", "MMT", "AIRBNB", "BOOKING_COM"];
+  for (const room of rooms) {
+    for (const channel of channels) {
+      const content = buildOutboundCalendar(room.name, room.id, room.bookings, channel).toString();
+      await tx.icalSnapshot.upsert({
+        where: { roomId_channel: { roomId: room.id, channel } },
+        update: { content },
+        create: { roomId: room.id, channel, content },
+      });
+    }
+  }
 }
 
 function normalizeFeedUrl(importUrl: string) {
@@ -167,7 +209,7 @@ function asVEvent(entry: unknown): ParsedVEvent | null {
   return event;
 }
 
-export async function syncInboundFeed(feedId: string) {
+export async function syncInboundFeed(feedId: string, options: { allowShowcase?: boolean } = {}) {
   const feed = await prisma.icalFeed.findUnique({
     where: { id: feedId },
     include: { room: true },
@@ -175,6 +217,10 @@ export async function syncInboundFeed(feedId: string) {
 
   if (!feed) {
     throw new Error(`iCal feed ${feedId} not found.`);
+  }
+
+  if (pausesCalendarSync(await getWebsiteMode()) && !options.allowShowcase) {
+    return { feedId, room: feed.room.name, otaName: feed.otaName, imported: 0, released: 0, skipped: 1, errors: [] };
   }
 
   const source = otaToSource(feed.otaName);
@@ -208,6 +254,10 @@ export async function syncInboundFeed(feedId: string) {
   }
   const today = parseDateKey(todayKeyIst())!;
   const result = await withRoomLock(feed.roomId, async (tx) => {
+    await acquireOperatingModeLock(tx);
+    if (pausesCalendarSync(await getWebsiteMode(tx)) && !options.allowShowcase) {
+      return { paused: true as const };
+    }
     const currentFeed = await tx.icalFeed.findUnique({ where: { id: feed.id } });
     if (!currentFeed || currentFeed.updatedAt.getTime() !== feed.updatedAt.getTime()) {
       throw new Error("Calendar changed during sync. Please pull again.");
@@ -230,6 +280,16 @@ export async function syncInboundFeed(feedId: string) {
         errors.push(`Retained missing event for owner review: ${booking.bookingNumber}`);
       }
       if (cancelled.has(rawUid)) {
+        if (booking.paymentStatus === "PAID" && booking.blocksInventory) {
+          await recordCalendarOperation(tx, {
+            roomId: feed.roomId,
+            checkIn: booking.checkIn,
+            checkOut: booking.checkOut,
+            action: "UNBLOCKED",
+            origin: "OTA_CANCELLATION",
+            sourceOta: feed.otaName,
+          });
+        }
         await tx.booking.update({ where: { id: booking.id }, data: {
           paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "OTA",
         } });
@@ -239,6 +299,24 @@ export async function syncInboundFeed(feedId: string) {
     for (const [uid, event] of Array.from(events.entries())) {
       if (cancelled.has(uid)) continue;
       const prior = existing.find((booking) => booking.icalUid === uid || booking.icalUid === uidKey(uid));
+      if (prior?.paymentStatus === "PAID" && prior.blocksInventory) {
+        await recordCalendarDateChanges(tx, {
+          roomId: feed.roomId,
+          previous: { checkIn: prior.checkIn, checkOut: prior.checkOut },
+          next: { checkIn: event.checkIn, checkOut: event.checkOut },
+          origin: "OTA_SYNC",
+          sourceOta: feed.otaName,
+        });
+      } else {
+        await recordCalendarOperation(tx, {
+          roomId: feed.roomId,
+          checkIn: event.checkIn,
+          checkOut: event.checkOut,
+          action: "BLOCKED",
+          origin: "OTA_SYNC",
+          sourceOta: feed.otaName,
+        });
+      }
       const conflict = await findRoomConflict(tx, feed.roomId, event.checkIn, event.checkOut, prior?.id);
       if (conflict) {
         const message = `${feed.room.name}: ${uid} overlaps ${conflict.bookingNumber} (${toDateKey(event.checkIn)} to ${toDateKey(event.checkOut)})`;
@@ -265,26 +343,33 @@ export async function syncInboundFeed(feedId: string) {
     await tx.icalFeed.update({ where: { id: feed.id }, data: {
       lastSyncedAt: new Date(), lastError: errors.length ? errors.slice(0, 8).join(" | ") : null,
     } });
-    return { imported, released, newConflicts };
+    return { paused: false as const, imported, released, newConflicts, errors };
   });
+  if (result.paused) {
+    return { feedId, room: feed.room.name, otaName: feed.otaName, imported: 0, released: 0, skipped: 1, errors: [] };
+  }
   if (result.newConflicts.length) {
     notifyFailure(`Double-booking risk on ${feed.room.name}`, result.newConflicts.join("\n")).catch(() => {});
   }
   return { feedId: feed.id, room: feed.room.name, otaName: feed.otaName,
-    imported: result.imported, released: result.released, skipped: 0, errors };
+    imported: result.imported, released: result.released, skipped: 0, errors: result.errors };
 }
 
 const runningSyncs = new Map<string, Promise<Awaited<ReturnType<typeof syncInboundFeed>>>>();
 
-function pullFeed(feedId: string) {
+async function pullFeed(feedId: string, options: { allowShowcase?: boolean }) {
   const running = runningSyncs.get(feedId);
-  if (running) return running;
-  const pull = syncInboundFeed(feedId).finally(() => runningSyncs.delete(feedId));
+  if (running) {
+    const result = await running;
+    if (options.allowShowcase && result.skipped > 0) return syncInboundFeed(feedId, options);
+    return result;
+  }
+  const pull = syncInboundFeed(feedId, options).finally(() => runningSyncs.delete(feedId));
   runningSyncs.set(feedId, pull);
   return pull;
 }
 
-export async function syncAllInboundFeeds(options: { roomId?: string; staleOnly?: boolean } = {}) {
+export async function syncAllInboundFeeds(options: { roomId?: string; staleOnly?: boolean; allowShowcase?: boolean } = {}) {
   const feeds = await prisma.icalFeed.findMany({
     where: {
       roomId: options.roomId,
@@ -292,10 +377,13 @@ export async function syncAllInboundFeeds(options: { roomId?: string; staleOnly?
     },
     include: { room: true },
   });
+  if (pausesCalendarSync(await getWebsiteMode()) && !options.allowShowcase) {
+    return [{ ok: true as const, paused: true as const, feeds: feeds.length, imported: 0, released: 0, errors: [] }];
+  }
   return Promise.all(
     feeds.map(async (feed) => {
       try {
-        return { ok: true as const, ...(await pullFeed(feed.id)) };
+        return { ok: true as const, ...(await pullFeed(feed.id, options)) };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown iCal sync error";
         const updated = await prisma.icalFeed.updateMany({

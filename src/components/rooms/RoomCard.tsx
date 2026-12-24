@@ -9,6 +9,8 @@ import { GalleryTrigger } from "@/components/rooms/PhotoGallery";
 import { formatInr } from "@/lib/utils";
 import type { RoomOption } from "@/lib/room-allocation";
 import type { PublicRoom } from "@/lib/rooms";
+import type { WebsiteOperatingMode } from "@/lib/operating-mode";
+import { PROPERTY } from "@/lib/constants";
 
 type RoomCardProps = {
   room: PublicRoom;
@@ -18,9 +20,10 @@ type RoomCardProps = {
   checkIn?: string;
   checkOut?: string;
   onBook?: (room: PublicRoom) => void;
+  websiteMode: WebsiteOperatingMode | null;
 };
 
-export function RoomCard({ room, onBook, availability, requestedGuests, checking, checkIn, checkOut }: RoomCardProps) {
+export function RoomCard({ room, onBook, availability, requestedGuests, checking, checkIn, checkOut, websiteMode }: RoomCardProps) {
   return (
     <article className="overflow-hidden rounded-3xl border bg-card shadow-soft">
       <GalleryTrigger images={room.images} alt={room.name} className="group relative aspect-[16/11] w-full">
@@ -66,7 +69,17 @@ export function RoomCard({ room, onBook, availability, requestedGuests, checking
             <p className="text-xs text-muted-foreground">{availability ? "total stay" : "per night"}</p>
           </div>
           <div className="flex flex-col gap-2">
-            <Button disabled={checking || Boolean(availability && (!availability.available || room.maxGuests < (requestedGuests ?? 1)))} onClick={() => onBook?.(room)}>{checking ? "Checking..." : availability && !availability.available ? "Unavailable" : availability && room.maxGuests < (requestedGuests ?? 1) ? "Choose combination" : "Book now"}</Button>
+            {websiteMode === "LIVE" ? (
+              <Button disabled={checking || Boolean(availability && (!availability.available || room.maxGuests < (requestedGuests ?? 1)))} onClick={() => onBook?.(room)}>
+                {checking ? "Checking..." : availability && !availability.available ? "Unavailable" : availability && room.maxGuests < (requestedGuests ?? 1) ? "Choose combination" : "Book now"}
+              </Button>
+            ) : websiteMode ? (
+              <Button asChild>
+                <a href={`https://wa.me/${PROPERTY.phoneDigits}`}>Ask owner to book</a>
+              </Button>
+            ) : (
+              <Button disabled>Booking status unavailable</Button>
+            )}
             <Button variant="outline" asChild>
               <Link href={`/rooms/${room.slug}${checkIn && checkOut ? `?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${requestedGuests ?? 2}` : ""}`}>
                 <Mountain className="mr-1.5 h-4 w-4" />

@@ -8,6 +8,7 @@ import { getSiteSettings } from "@/lib/settings";
 import { getPublishedReviews } from "@/lib/reviews";
 import { parseDateKey } from "@/lib/utils";
 import { PROPERTY, ACTIVITIES, ROOM_CATALOG } from "@/lib/constants";
+import { getWebsiteMode } from "@/lib/operating-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,14 @@ export default async function HomePage({
   searchParams: { checkIn?: string; checkOut?: string; guests?: string };
 }) {
   const rooms = await getActiveRooms();
-  const [settings, reviewSummary] = await Promise.all([getSiteSettings(), getPublishedReviews()]);
+  const [settings, reviewSummary, websiteMode] = await Promise.all([
+    getSiteSettings(),
+    getPublishedReviews(),
+    getWebsiteMode().catch(error => {
+      console.error("Could not load website operating mode for the homepage", error);
+      return null;
+    }),
+  ]);
   const checkIn = typeof searchParams.checkIn === "string" && parseDateKey(searchParams.checkIn) ? searchParams.checkIn : undefined;
   const checkOut = typeof searchParams.checkOut === "string" && parseDateKey(searchParams.checkOut) ? searchParams.checkOut : undefined;
   const maxGuests = rooms.reduce((sum, room) => sum + room.maxGuests, 0);
@@ -123,6 +131,7 @@ export default async function HomePage({
         checkIn={checkIn}
         checkOut={checkOut}
         guests={Number.isFinite(guests) ? guests : 2}
+        websiteMode={websiteMode}
       />
       <section className="mx-auto my-20 max-w-6xl px-4">
         <h2 className="font-serif text-3xl">Your stay, directly with us</h2>

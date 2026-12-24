@@ -3,6 +3,8 @@ import { isAdminSession } from "@/lib/auth";
 import { parseDateKey, addDays, generateBookingNumber } from "@/lib/utils";
 import { findRoomConflict, withRoomLock } from "@/lib/inventory";
 import { blockDateSchema } from "@/lib/validations";
+import { recordCalendarOperation } from "@/lib/calendar-operations";
+import { acquireOperatingModeLock } from "@/lib/operating-mode";
 
 export const runtime = "nodejs";
 
@@ -22,6 +24,7 @@ export async function POST(request: Request) {
   }
 
   return withRoomLock(parsed.data.roomId, async (tx) => {
+    await acquireOperatingModeLock(tx);
     const existing = await tx.booking.findFirst({
       where: {
         roomId: parsed.data.roomId,
@@ -36,6 +39,13 @@ export async function POST(request: Request) {
 
     if (!parsed.data.blocked) {
       if (existing) {
+        await recordCalendarOperation(tx, {
+          roomId: parsed.data.roomId,
+          checkIn: date,
+          checkOut: addDays(date, 1),
+          action: "UNBLOCKED",
+          origin: "OWNER_BLOCK",
+        });
         await tx.booking.delete({ where: { id: existing.id } });
       }
       return NextResponse.json({ ok: true, blocked: false });
@@ -63,6 +73,13 @@ export async function POST(request: Request) {
         source: "MANUAL",
         notes: parsed.data.note ?? "Manual block",
       },
+    });
+    await recordCalendarOperation(tx, {
+      roomId: parsed.data.roomId,
+      checkIn: date,
+      checkOut: addDays(date, 1),
+      action: "BLOCKED",
+      origin: "OWNER_BLOCK",
     });
 
     return NextResponse.json({ ok: true, blocked: true, bookingId: booking.id });

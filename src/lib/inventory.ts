@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { pendingCheckoutCutoff } from "./checkout-holds";
 
 // Serialize inventory changes for the same room, including simultaneous checkout and admin requests.
 export function withRoomLock<T>(roomId: string, action: (tx: Prisma.TransactionClient) => Promise<T>) {
@@ -25,7 +26,7 @@ export function findRoomConflict(tx: Prisma.TransactionClient, roomId: string, c
       checkOut: { gt: checkIn },
       OR: [
         { paymentStatus: "PAID" },
-        { paymentStatus: "PENDING", createdAt: { gte: new Date(Date.now() - 20 * 60 * 1000) } },
+        { paymentStatus: "PENDING", createdAt: { gte: pendingCheckoutCutoff() } },
       ],
     },
     select: { id: true, bookingNumber: true, source: true },

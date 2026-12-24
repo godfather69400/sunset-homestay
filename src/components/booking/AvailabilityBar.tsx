@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DateRangePicker } from "@/components/booking/DateRangePicker";
 import { PROPERTY } from "@/lib/constants";
+import type { WebsiteOperatingMode } from "@/lib/operating-mode";
 
 type AvailabilityBarProps = { defaultCheckIn?: string; defaultCheckOut?: string; defaultGuests?: number; maxGuests: number };
 
@@ -17,19 +18,33 @@ export function AvailabilityBar({ defaultCheckIn, defaultCheckOut, defaultGuests
   const [guests, setGuests] = useState(defaultGuests);
   const [calendar, setCalendar] = useState<Record<string, { rooms: number; capacity: number }>>();
   const [message, setMessage] = useState("");
+  const [websiteMode, setWebsiteMode] = useState<WebsiteOperatingMode | null>(null);
+  const [availabilityReady, setAvailabilityReady] = useState(false);
   useEffect(() => { setCheckIn(defaultCheckIn); setCheckOut(defaultCheckOut); setGuests(defaultGuests); }, [defaultCheckIn, defaultCheckOut, defaultGuests]);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/bookings/calendar", { signal: controller.signal })
       .then(async res => {
-        if (res.ok) setCalendar((await res.json()).dates);
-        else setMessage("Online availability is being verified. Contact the owner to confirm your stay.");
+        const data = await res.json();
+        if (data.mode) setWebsiteMode(data.mode);
+        if (data.mode === "SHOWCASE") {
+          setMessage(data.message || "Online bookings and calendar synchronization are paused. Contact the owner.");
+        } else if (res.ok) {
+          setCalendar(data.dates);
+          setAvailabilityReady(true);
+        } else {
+          setMessage(data.error || "Online availability is being verified. Contact the owner to confirm your stay.");
+        }
       })
       .catch(() => { if (!controller.signal.aborted) setMessage("Availability could not be loaded. Contact the owner or try again."); });
     return () => controller.abort();
   }, []);
   const insufficient = Object.entries(calendar ?? {}).filter(([, day]) => day.capacity < guests).map(([date]) => date);
   function onCheck() {
+    if (!availabilityReady || websiteMode === "SHOWCASE") {
+      setMessage("Online availability cannot be confirmed right now. Please contact the owner.");
+      return;
+    }
     if (!checkIn || !checkOut || checkOut <= checkIn) { setMessage("Choose check-in and check-out dates."); return; }
     if (!Number.isInteger(guests) || guests < 1 || guests > maxGuests) { setMessage(`Enter 1 to ${maxGuests} guests.`); return; }
     setMessage("");
@@ -47,9 +62,10 @@ export function AvailabilityBar({ defaultCheckIn, defaultCheckOut, defaultGuests
           <Label htmlFor="stay-guests" className="mb-1.5 block text-xs uppercase tracking-wide text-muted-foreground">Guests</Label>
           <Input id="stay-guests" type="number" min={1} max={maxGuests} required value={guests || ""} onChange={event => setGuests(Number(event.target.value))} className="h-12 rounded-2xl" />
         </div>
-        <div className="flex items-end"><Button type="submit" disabled={maxGuests < 1} className="h-12 w-full">Check availability</Button></div>
+        <div className="flex items-end"><Button type="submit" disabled={maxGuests < 1 || !availabilityReady || websiteMode === "SHOWCASE"} className="h-12 w-full">{websiteMode === "ENQUIRY_ONLY" ? "Check dates" : "Check availability"}</Button></div>
       </form>
-      {message && <p role="alert" className="mt-3 text-sm text-destructive">{message}</p>}
+      {message && <p role="alert" className={`mt-3 text-sm ${websiteMode === "ENQUIRY_ONLY" || websiteMode === "SHOWCASE" ? "text-primary" : "text-destructive"}`}>{message}</p>}
+      {websiteMode === "ENQUIRY_ONLY" && <p className="mt-2 text-sm text-primary">Enquiry only: contact the owner to confirm a reservation.</p>}
       <p className="mt-3 text-xs text-muted-foreground">Choose dates and guests for complete stay prices. Daily calendar capacity can differ from rooms available throughout your stay.</p>
       <a className="mt-2 inline-block text-sm text-primary underline underline-offset-4" href={`https://wa.me/${PROPERTY.phoneDigits}`}>Prefer to talk? Enquire on WhatsApp</a>
     </section>

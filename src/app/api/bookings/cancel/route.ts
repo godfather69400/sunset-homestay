@@ -9,6 +9,8 @@ import { formatCancellationMessage, formatOwnerCancellationMessage, ownerWhatsAp
 import { notifyCancelledBooking } from "@/lib/notify";
 import { reservationRooms, reservationWhere, summarizeReservation } from "@/lib/reservation";
 import { withRoomLocks } from "@/lib/inventory";
+import { recordCalendarOperation } from "@/lib/calendar-operations";
+import { acquireOperatingModeLock } from "@/lib/operating-mode";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +28,7 @@ export async function POST(request: Request) {
   const policy = await getCancellationPolicy();
   const where = reservationWhere(booking);
   const result = await withRoomLocks(rows.map(row => row.roomId), async tx => {
+    await acquireOperatingModeLock(tx);
     const current = await tx.booking.findMany({ where, include: { room: { select: { name: true } } } });
     const summary = summarizeReservation(current);
     if (current.every(row => row.paymentStatus === "CANCELLED")) return { summary, alreadyCancelled: true, error: null };
@@ -35,6 +38,17 @@ export async function POST(request: Request) {
     }
     const refundAmount = summary.paymentStatus === "PAID" ? computeCancellationRefund(summary.depositAmount, summary.checkIn, policy).refundAmount : 0;
     const refundStatus = refundAmount ? "PENDING" : "NONE";
+    for (const row of current) {
+      if (row.paymentStatus === "PAID" && row.blocksInventory) {
+        await recordCalendarOperation(tx, {
+          roomId: row.roomId,
+          checkIn: row.checkIn,
+          checkOut: row.checkOut,
+          action: "UNBLOCKED",
+          origin: "GUEST_CANCELLATION",
+        });
+      }
+    }
     await tx.booking.updateMany({ where, data: { paymentStatus: "CANCELLED", cancelledAt: new Date(), cancelledBy: "GUEST", refundAmount: 0 } });
     await tx.booking.update({ where: { id: summary.id }, data: { refundAmount, refundStatus } });
     return { summary: { ...summary, refundAmount, refundStatus }, alreadyCancelled: false, error: null };

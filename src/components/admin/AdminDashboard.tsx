@@ -12,6 +12,9 @@ import type { CalendarEntry } from "@/lib/owner-calendar";
 import { PROPERTY } from "@/lib/constants";
 import { WebsiteContentPanel, ReviewsModerationPanel } from "@/components/admin/WebsiteContent";
 import { RoomDetailsPanel } from "@/components/admin/RoomDetailsPanel";
+import { OperatingModePanel } from "@/components/admin/OperatingModePanel";
+import { CalendarActivityPanel } from "@/components/admin/CalendarActivityPanel";
+import type { WebsiteOperatingMode } from "@/lib/operating-mode";
 
 type Occupancy = {
   entries?: CalendarEntry[];
@@ -94,6 +97,7 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [bookingQuery, setBookingQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const [websiteMode, setWebsiteMode] = useState<WebsiteOperatingMode | null>(null);
   const loadVersion = useRef(0);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -236,6 +240,8 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
     }
     if (data.syncError) {
       toast.error(`Saved, but pull failed: ${data.syncError}`);
+    } else if (data.sync?.skipped) {
+      toast.info("Calendar URL saved. Synchronization will resume after Showcase mode.");
     } else {
       const imported = data.sync?.imported ?? 0;
       const released = data.sync?.released ?? 0;
@@ -278,6 +284,7 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
           </Button>
           <Button
             variant="secondary"
+            disabled={websiteMode === "SHOWCASE"}
             onClick={async () => {
               const res = await fetch("/api/admin/sync-ical", { method: "POST" });
               const data = await res.json().catch(() => ({}));
@@ -302,13 +309,15 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
               await load(month);
             }}
           >
-            Pull OTA dates
+            {websiteMode === "SHOWCASE" ? "OTA sync paused" : "Pull OTA dates"}
           </Button>
           <Button variant="ghost" onClick={logout}>
             Log out
           </Button>
         </div>
       </div>
+
+      <OperatingModePanel onModeChange={setWebsiteMode} />
 
       <div className="flex flex-wrap gap-2">
         {tabs.map((item) => (
@@ -421,7 +430,10 @@ export function AdminDashboard({ initialTab = "inventory" }: { initialTab?: Tab 
       )}
 
       {tab === "ota" && (
-        <OtaPanel rooms={rooms} origin={origin} onSaveFeed={saveFeed} />
+        <>
+          <CalendarActivityPanel />
+          <OtaPanel rooms={rooms} origin={origin} onSaveFeed={saveFeed} />
+        </>
       )}
     </div>
   );
@@ -1135,9 +1147,9 @@ function OtaPanel({
         <h2 className="font-serif text-2xl">How two-way calendar sync works</h2>
         <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm text-muted-foreground">
           <li>
-            This website publishes a live calendar for each room at{" "}
-            <code>/api/ical/&lt;room-slug&gt;.ics</code>. Airbnb, MakeMyTrip/Goibibo and Booking.com import that URL so
-            direct and manual bookings are included on the next OTA refresh. Use the channel-specific export links below to avoid sending a platform its own reservations.
+            This website publishes a channel-specific calendar for each room. Direct bookings, owner blocks and reservations
+            imported from other OTAs are included; a platform&apos;s own imported reservations are excluded from its export.
+            Use the channel-specific links below. The activity log records feed changes but cannot confirm when an OTA imports them.
           </li>
           <li>
             Each OTA also gives you an export .ics URL. Paste it below and tap <strong>Save import</strong> — that
