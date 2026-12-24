@@ -43,6 +43,8 @@ Operating modes: Live permits online booking and calendar sync; Enquiry only dis
 
 Release decision: the owner approved a monitored production release after the Supabase schema check and automated validation passed, accepting that no separate staging OTA-consumption test is available. This is not a claim of zero conflicts or full production verification. Monitor calendar feeds and owner-visible activity after deployment; iCalendar polling, caching and provider behavior can still cause discrepancies. Existing payment and refund obligations also need operational monitoring. Rollback uses the previous application artifact, but restoring the old exporter reintroduces the reflection risk and needs the same inventory review.
 
+Operating-mode incident: production logs showed Prisma could not deserialize the `void` result from `SELECT pg_advisory_xact_lock(...)` through `$queryRaw`. Since the shared lock guards booking, calendar and operating-mode operations, this broke those lock-protected requests. The query now returns a boolean while still acquiring the transaction-scoped lock.
+
 ## Phase 1 execution
 
 Modified: calendar exporter route and shared iCalendar logic, lookup validation and UI, build script, room seed, regression tests and README. No schema changes or database operations were performed.

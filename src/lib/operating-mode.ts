@@ -19,7 +19,7 @@ export function pausesCalendarSync(mode: WebsiteOperatingMode) {
 }
 
 export async function acquireOperatingModeLock(tx: Prisma.TransactionClient) {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(51621, 904)`;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(51621, 904) IS NOT NULL AS acquired`;
 }
 
 export async function getWebsiteMode(
