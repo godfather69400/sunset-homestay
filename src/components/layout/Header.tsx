@@ -33,8 +33,20 @@ export function Header() {
         >
           {PROPERTY.shortName}
         </Link>
+        <Link
+          href="/admin"
+          aria-label="Owner dashboard"
+          className={cn(
+            "ml-auto mr-2 rounded-full px-3 py-2 text-sm font-medium lg:hidden",
+            onHero ? "bg-white text-foreground" : "bg-primary text-primary-foreground",
+          )}
+        >
+          <span className="sm:hidden">Owner login</span>
+          <span className="hidden sm:inline">Owner dashboard</span>
+        </Link>
         <nav aria-label="Main navigation" className={cn("hidden items-center gap-5 text-sm lg:flex", onHero ? "text-white/90" : "text-foreground")}>
           {links.map(link => <Link key={link.href} href={sectionHref(link.href)} className="py-2 hover:underline underline-offset-4">{link.label}</Link>)}
+          <Link href="/admin" className={cn("rounded-full px-4 py-2 font-medium", onHero ? "bg-white text-foreground" : "bg-primary text-primary-foreground")}>Owner dashboard</Link>
         </nav>
         <button type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen(!menuOpen)} className={cn("rounded-full border p-3 lg:hidden", onHero ? "border-white/40 text-white" : "text-foreground")}>
           {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
